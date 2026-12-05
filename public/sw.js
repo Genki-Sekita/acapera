@@ -1,7 +1,7 @@
 // AcaPera ひとり練習 (静的版) 用 Service Worker
 // 音源はキャッシュ優先で、一度取得したら電波がなくても再生できるようにする。
 // <audio> は Range リクエストを送るので、キャッシュした全体から該当範囲を切り出して 206 で返す。
-const CACHE = 'acapera-v5';
+const CACHE = 'acapera-v6';
 const SHELL = ['./', 'index.html', 'files.json'];
 
 self.addEventListener('install', e => {
