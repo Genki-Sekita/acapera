@@ -65,6 +65,10 @@
   #flowFullBar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: #1a1d24; }
   #flowFullBar button { padding: 6px 12px; font-size: 15px; }
   #flowFullBar .muted { font-size: 12px; white-space: nowrap; overflow: hidden; }
+  #ffSeek { flex: 1; position: relative; height: 32px; margin: 0 8px; touch-action: none; cursor: pointer; }
+  #ffSeek::before { content: ''; position: absolute; left: 0; right: 0; top: 14px; height: 4px; border-radius: 2px; background: #3a3f4b; }
+  #ffSeekFill { position: absolute; left: 0; top: 14px; height: 4px; border-radius: 2px; background: var(--accent); width: 0; }
+  #ffSeekThumb { position: absolute; top: 7px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px var(--accent); left: 0; }
   #flowFullBody { flex: 1; position: relative; overflow: hidden; display: flex; align-items: center; }
   #flowFullBody #flowCanvas { touch-action: none; }
   /* スマホが縦向きのときは、全画面表示ごと90度回して横長にする */
@@ -235,7 +239,7 @@
     <button id="ffPlay" class="primary">▶</button>
     <button id="ffFwd">5⏩</button>
     <span id="ffPos" class="muted"></span>
-    <span style="flex:1"></span>
+    <div id="ffSeek"><div id="ffSeekFill"></div><div id="ffSeekThumb"></div></div>
     <button id="ffZoomOut">−</button><button id="ffZoomIn">＋</button>
   </div>
   <div id="flowFullBody"></div>
@@ -313,7 +317,7 @@
   for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks',
     'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
     'soloCard','soloState','soloTitle','soloSongRow','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
-    'members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffZoomOut','ffZoomIn']) el[id] = $(id);
+    'members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffZoomOut','ffZoomIn','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
 
   const isLeader = () => myId !== null && myId === leaderId;
   const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -580,7 +584,10 @@
   soloAudio.preservesPitch = true; soloAudio.mozPreservesPitch = true; soloAudio.webkitPreservesPitch = true;
   let soloLoadedKey = null;
   const soloFile = () => partFor(soloSong);
-  const soloDuration = () => (soloLoadedKey === soloFile() && isFinite(soloAudio.duration)) ? soloAudio.duration : (() => { const b = soloFile() && buffers.get(soloFile()); return b ? b.duration : 0; })();
+  // 音源の長さ: 読み込み済みならその値、まだなら durations.json (build-static.sh が作る) の値
+  let knownDurations = {};
+  fetch('durations.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(j => { knownDurations = j || {}; }).catch(() => {});
+  const soloDuration = () => (soloLoadedKey === soloFile() && isFinite(soloAudio.duration) && soloAudio.duration > 0) ? soloAudio.duration : (() => { const f = soloFile(); const b = f && buffers.get(f); return b ? b.duration : (f && knownDurations[f]) || 0; })();
   // リーダー再生中はロック。ただし曲が終わった後 (位置が曲の長さを超えた) は解除
   const soloLocked = () => { const d = syncDuration(); return state.status === 'playing' && !(d && expectedPosition() > d); };
   let lastLocked = null;
@@ -609,7 +616,9 @@
     const gen = ++soloGen;
     const key = soloFile();
     soloAudio.playbackRate = soloRate;
-    try { soloAudio.currentTime = Math.max(0, pos); } catch {}
+    pos = Math.max(0, pos);
+    try { soloAudio.currentTime = pos; } catch {}
+    soloSeekWant = pos > 0.5 ? { pos, gen, until: performance.now() + 4000 } : null;
     soloInfo = { key };
     renderSolo();
     try { await soloAudio.play(); }
@@ -620,8 +629,20 @@
     }
     if (gen !== soloGen) return;
     // play() 後に currentTime が効かない環境向けにもう一度
-    if (Math.abs(soloAudio.currentTime - pos) > 1) { try { soloAudio.currentTime = pos; } catch {} }
+    if (Math.abs(soloAudio.currentTime - pos) > 0.5) { try { soloAudio.currentTime = pos; } catch {} }
   }
+  // iPhone は音源の読み込みが終わるまで位置の指定 (currentTime) を無視して頭から鳴らすことがある。
+  // 再生開始から数秒間は、指定した位置とずれていたら合わせ直す
+  let soloSeekWant = null;   // { pos, gen, until }
+  function fixSoloSeek() {
+    const w = soloSeekWant;
+    if (!w || w.gen !== soloGen || !soloInfo) { soloSeekWant = null; return; }
+    if (performance.now() > w.until) { soloSeekWant = null; return; }
+    if (soloAudio.readyState < 1) return;
+    if (Math.abs(soloAudio.currentTime - w.pos) > 0.5) { try { soloAudio.currentTime = w.pos; } catch {} }
+    else soloSeekWant = null;
+  }
+  for (const ev of ['loadedmetadata', 'canplay', 'playing', 'timeupdate', 'seeked']) soloAudio.addEventListener(ev, fixSoloSeek);
   soloAudio.addEventListener('ended', () => { soloInfo = null; soloPos = 0; renderSolo(); });
   // 外部要因 (電話・他アプリなど) で止まったとき。自分で pause() した直後に再生し直した場合は paused=false なので無視される
   soloAudio.addEventListener('pause', () => { if (soloInfo && soloAudio.paused && !soloAudio.ended) { soloPos = soloAudio.currentTime; soloInfo = null; renderSolo(); } });
@@ -1034,6 +1055,29 @@
   el.ffPlay.onclick = () => { (soloInfo ? el.soloPauseBtn : el.soloPlayBtn).click(); setTimeout(renderFF, 50); };
   el.ffBack.onclick = () => el.soloBack5.click();
   el.ffFwd.onclick = () => el.soloFwd5.click();
+  // 全画面のシークバー (回転表示でも使えるよう自前で作る)
+  let ffSeeking = null;   // ドラッグ中の位置 (秒)
+  const ffFrac = ev => {
+    const r = el.ffSeek.getBoundingClientRect();
+    const f = flowRot ? (ev.clientY - r.top) / r.height : (ev.clientX - r.left) / r.width;
+    return Math.max(0, Math.min(1, f));
+  };
+  function ffShowSeek(t) {
+    const d = soloDuration(); const f = d ? Math.max(0, Math.min(1, t / d)) : 0;
+    el.ffSeekFill.style.width = (f * 100) + '%'; el.ffSeekThumb.style.left = (f * 100) + '%';
+  }
+  el.ffSeek.addEventListener('pointerdown', ev => {
+    if (soloLocked() || !soloFile()) return;
+    try { el.ffSeek.setPointerCapture(ev.pointerId); } catch {}
+    ffSeeking = ffFrac(ev) * soloDuration(); ffShowSeek(ffSeeking); flowDrag = 0;
+  });
+  el.ffSeek.addEventListener('pointermove', ev => { if (ffSeeking == null) return; ffSeeking = ffFrac(ev) * soloDuration(); ffShowSeek(ffSeeking); });
+  el.ffSeek.addEventListener('pointerup', () => {
+    if (ffSeeking == null) return;
+    const t = ffSeeking; ffSeeking = null;
+    soloInfo ? soloPlay(t) : (soloPos = t, renderSolo());
+  });
+  el.ffSeek.addEventListener('pointercancel', () => { ffSeeking = null; });
   el.ffZoomIn.onclick = () => { scoreZoom = Math.min(2.5, Math.round((scoreZoom + 0.25) * 4) / 4); };
   el.ffZoomOut.onclick = () => { scoreZoom = Math.max(0.5, Math.round((scoreZoom - 0.25) * 4) / 4); };
   // 指で左右にずらす / タップでその小節から再生
@@ -1069,14 +1113,18 @@
   let lastScrollMeasure = -1;
   function scoreTick() {
     if (!scoreData || !strips.length) return;
-    const fi = timeToIndex(ctx ? soloPosition() : soloPos);
+    const fi = timeToIndex(typeof ffSeeking === 'number' && flowFullOn ? ffSeeking : (ctx ? soloPosition() : soloPos));
     if (scoreMode === 'flow') {
       drawFlow(fi);
       const idx = Math.max(1, Math.min(scoreData.seq.length, Math.floor(fi)));
       const beat = Math.floor(Math.max(0, Math.min(0.999, fi - idx)) * (scoreData.beats || 4)) + 1;
       const m = scoreData.seq[idx - 1];
       el.scorePos.textContent = `${m}小節目 ${beat}拍` + (scoreData.sequence ? `（${idx}/${scoreData.seq.length}小節め）` : ` / 全${scoreData.measures}小節`);
-      if (flowFullOn) { el.ffPos.textContent = `${m}小節 ${beat}拍`; const want = soloInfo ? '⏸' : '▶'; if (el.ffPlay.textContent !== want) el.ffPlay.textContent = want; }
+      if (flowFullOn) {
+        el.ffPos.textContent = `${m}小節 ${fmt(ffSeeking != null ? ffSeeking : (ctx ? soloPosition() : soloPos))}`;
+        const want = soloInfo ? '⏸' : '▶'; if (el.ffPlay.textContent !== want) el.ffPlay.textContent = want;
+        if (ffSeeking == null) ffShowSeek(ctx ? soloPosition() : soloPos);
+      }
       return;
     }
     const idx = Math.max(1, Math.min(scoreData.seq.length, Math.floor(fi)));

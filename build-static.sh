@@ -22,6 +22,22 @@ for (const ent of fs.readdirSync("audio", { withFileTypes: true })) {
 fs.writeFileSync("docs/files.json", JSON.stringify(songs));
 console.log(Object.entries(songs).map(([s,f])=>`${s}: ${f.length}曲`).join(", "));
 '
+# 各音源の長さ (秒)。再生前でもシークバーが使えるように
+python3 - <<'PY'
+import json, os, subprocess, re
+out = {}
+for song in sorted(os.listdir('audio')):
+    d = os.path.join('audio', song)
+    if not os.path.isdir(d): continue
+    for f in sorted(os.listdir(d)):
+        if f.startswith('.'): continue
+        info = subprocess.run(['afinfo', os.path.join(d, f)], capture_output=True, text=True).stdout
+        m = re.search(r'estimated duration: ([0-9.]+)', info)
+        if m: out[song + '/' + f] = round(float(m.group(1)), 3)
+for dst in ('public/durations.json', 'docs/durations.json'):
+    json.dump(out, open(dst, 'w'), ensure_ascii=False)
+print(len(out), 'durations')
+PY
 # 音源 (audio/ 直下のファイルは その他/ に)
 mkdir -p docs/audio
 for d in audio/*/; do [ -d "$d" ] && cp -R "${d%/}" docs/audio/; done
