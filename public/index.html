@@ -67,8 +67,8 @@
   #flowFullBar .muted { font-size: 12px; white-space: nowrap; overflow: hidden; }
   #flowFullBody { flex: 1; position: relative; overflow: hidden; display: flex; align-items: center; }
   #flowFullBody #flowCanvas { touch-action: none; }
-  #ffRotate { display: none; position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; color: #555; font-size: 14px; pointer-events: none; }
-  @media (orientation: portrait) { #flowFull #ffRotate { display: block; } }
+  /* スマホが縦向きのときは、全画面表示ごと90度回して横長にする */
+  #flowFull.rot { right: auto; bottom: auto; transform-origin: top left; transform: rotate(90deg) translateY(-100%); }
   .strip { position: relative; width: 100%; overflow: hidden; background: #fff; }
   .strip + .strip { border-top: 3px dashed #bbb; }
   .strip img { position: absolute; left: 0; top: 0; width: 100%; height: auto; display: block; }
@@ -239,7 +239,6 @@
     <button id="ffZoomOut">−</button><button id="ffZoomIn">＋</button>
   </div>
   <div id="flowFullBody"></div>
-  <div id="ffRotate">📱↻ スマホを横向きにすると大きく見えます</div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
@@ -998,8 +997,21 @@
     // Android などは本当の全画面＋横向き固定。iPhone は非対応なので画面いっぱいの表示だけ
     try { if (el.flowFull.requestFullscreen) await el.flowFull.requestFullscreen({ navigationUI: 'hide' }); } catch {}
     try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch {}
+    layoutFlowFull();
     renderFF();
   }
+  // 縦向きなら回転表示 (横向きに持てば普通の表示)
+  let flowRot = false;
+  function layoutFlowFull() {
+    if (!flowFullOn) return;
+    const w = window.innerWidth, h = window.innerHeight;
+    flowRot = h > w;
+    el.flowFull.classList.toggle('rot', flowRot);
+    el.flowFull.style.width = flowRot ? h + 'px' : '';
+    el.flowFull.style.height = flowRot ? w + 'px' : '';
+  }
+  window.addEventListener('resize', layoutFlowFull);
+  window.addEventListener('orientationchange', () => setTimeout(layoutFlowFull, 300));
   function closeFlowFull() {
     if (!flowFullOn) return;
     flowFullOn = false;
@@ -1007,6 +1019,7 @@
     el.flowView.appendChild(el.flowCanvas);
     el.flowCanvas.style.height = '';
     el.flowFull.classList.add('hidden');
+    el.flowFull.classList.remove('rot'); el.flowFull.style.width = el.flowFull.style.height = ''; flowRot = false;
     document.body.style.overflow = '';
     try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch {}
     try { if (document.fullscreenElement) document.exitFullscreen(); } catch {}
@@ -1024,10 +1037,11 @@
   // 指で左右にずらす / タップでその小節から再生
   (() => {
     let sx = 0, startDrag = 0, moved = false, active = false;
-    el.flowCanvas.addEventListener('pointerdown', ev => { active = true; moved = false; sx = ev.clientX; startDrag = flowDrag; });
+    const lx = ev => { const r = el.flowCanvas.getBoundingClientRect(); return flowFullOn && flowRot ? ev.clientY - r.top : ev.clientX - r.left; };
+    el.flowCanvas.addEventListener('pointerdown', ev => { active = true; moved = false; sx = lx(ev); startDrag = flowDrag; });
     el.flowCanvas.addEventListener('pointermove', ev => {
       if (!active) return;
-      const dx = ev.clientX - sx;
+      const dx = lx(ev) - sx;
       if (Math.abs(dx) > 8) { moved = true; flowDragging = true; }
       if (moved) { flowDrag = startDrag - dx; flowManualUntil = performance.now() + 3000; }
     });
@@ -1035,8 +1049,7 @@
       if (!active) return; active = false; flowDragging = false;
       if (moved) { flowManualUntil = performance.now() + 3000; return; }
       if (!flowState || !scoreData || !scoreData.flow) return;
-      const r = el.flowCanvas.getBoundingClientRect();
-      const x = ev.clientX - r.left;
+      const x = lx(ev);
       if (x < flowState.clefW) return;
       const bx = (x + flowState.left) / flowState.z;
       const sgm = scoreData.flow.segs.find(s => bx >= s.x && bx < s.x + s.w);
