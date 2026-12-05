@@ -302,9 +302,9 @@
 <div id="lyricsModal" class="hidden">
   <div class="lyBox">
     <div class="row" style="justify-content:space-between"><strong id="lyricsTitle">歌詞</strong><button id="lyricsClose" class="ghost">閉じる</button></div>
-    <div class="hint" style="margin-top:4px">1行が1小節です。「:」のあとに、ひらがなを1音ずつスペースで区切って入れてください（例: そ ら を）。歌詞のない音は「_」で飛ばせます。<br>歌詞はこのスマホの中にだけ保存され、ほかの人やネットには送られません。</div>
+    <div class="hint" style="margin-top:4px">1行が1小節です。「:」のあとに、ひらがなを1音ずつスペースで区切って入れてください（例: そ ら を）。歌詞のない音は「_」で飛ばせます。<br><b>まとめて入れる方法:</b>「全部消す」を押して、ひらがなの歌詞をそのまま貼り付けて保存すると、6小節目から順に1音ずつ自動で割り振ります（ゃゅょ・っ・ーは前の音とまとめます）。あとで小節ごとに直せます。<br>歌詞はこのスマホの中にだけ保存され、ほかの人やネットには送られません。</div>
     <textarea id="lyricsText" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
-    <button id="lyricsSave" class="primary" style="width:100%">保存して楽譜に表示</button>
+    <div class="row" style="gap:8px"><button id="lyricsClear" class="ghost">全部消す</button><button id="lyricsSave" class="primary" style="flex:1">保存して楽譜に表示</button></div>
   </div>
 </div>
 <div id="flowFull" class="hidden">
@@ -399,7 +399,7 @@
   const el = {};
   for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks',
     'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
-    'lyricsBtn','lyricsModal','lyricsText','lyricsSave','lyricsClose','lyricsTitle','soloCard','soloState','soloTitle','soloSongRow','soloPartRow','rateBtn','ratePop','rateClose','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
+    'lyricsBtn','lyricsClear','lyricsModal','lyricsText','lyricsSave','lyricsClose','lyricsTitle','soloCard','soloState','soloTitle','soloSongRow','soloPartRow','rateBtn','ratePop','rateClose','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
     'members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffRateBtn','ffMarkBtn','ffZoomBtn','ffPanel','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
 
   const isLeader = () => myId !== null && myId === leaderId;
@@ -910,9 +910,26 @@
   }
   function saveLyrics() {
     const d = scoreData; if (!d) return;
-    const L = {};
-    for (const line of el.lyricsText.value.split('\n')) {
-      const m = /^\s*(\d+)[^:：]*[:：](.*)$/.exec(line);
+    const L = {}, text = el.lyricsText.value, re = /^\s*(\d+)[^:：]*[:：](.*)$/;
+    const lines = text.split('\n');
+    if (text.trim() && !lines.some(l => re.test(l))) {
+      // まとめて貼り付け: ひらがなを1音ずつ、リードの音符に順番に割り振る
+      const toks = [];
+      for (const w of text.split(/[\s　、。,.!?！？「」『』()（）]+/)) {
+        for (const ch of w) {
+          if (ch === '_' || ch === '＿') { toks.push('_'); continue; }
+          if (toks.length && toks[toks.length - 1] !== '_' && /[ぁぃぅぇぉゃゅょゎっァィゥェォャュョヮッーゝゞ]/.test(ch)) toks[toks.length - 1] += ch;
+          else toks.push(ch);
+        }
+      }
+      const by = slotsByMeasure(d); let i = 0;
+      for (const m of Object.keys(by).map(Number).sort((a, b) => a - b)) {
+        if (i >= toks.length) break;
+        const part = toks.slice(i, i + by[m].length); i += part.length;
+        L[m] = part.join(' ');
+      }
+    } else for (const line of lines) {
+      const m = re.exec(line);
       if (m && m[2].trim()) L[m[1]] = m[2].trim();
     }
     try { localStorage.setItem(lyricKey(d.song), JSON.stringify(L)); } catch {}
@@ -1222,6 +1239,7 @@
   el.lyricsBtn.onclick = openLyrics;
   el.lyricsClose.onclick = () => el.lyricsModal.classList.add('hidden');
   el.lyricsSave.onclick = saveLyrics;
+  el.lyricsClear.onclick = () => { el.lyricsText.value = ''; el.lyricsText.focus(); };
   el.ffClose.onclick = closeFlowFull;
   el.ffPlay.onclick = () => { (soloInfo ? el.soloPauseBtn : el.soloPlayBtn).click(); setTimeout(renderFF, 50); };
   el.ffBack.onclick = () => el.soloBack5.click();
