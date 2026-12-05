@@ -108,6 +108,61 @@
   .mark:disabled { opacity: .8; }
   .mark { padding: 8px 10px 8px 12px; font-size: 14px; border-radius: 999px; background: var(--card2); display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
   .mark .x { color: var(--muted); font-size: 16px; padding: 0 2px; }
+  /* ===== ひとり練習 (使いやすさ優先のレイアウト) ===== */
+  body.static #partCard { display: none; }
+  body.static header { margin-bottom: 8px; }
+  #tapBanner { font-size: 13px; padding: 8px 12px; border-radius: 10px; font-weight: 600; }
+  .lbl { font-size: 12px; color: var(--muted); font-weight: 600; margin: 4px 2px 6px; letter-spacing: .04em; }
+  .lbl + #soloPartRow, #soloSongRow + .lbl { margin-top: 12px; }
+  .songGroup { display: flex; align-items: center; gap: 8px; background: var(--card2); border-radius: 12px; padding: 6px 6px 6px 12px; margin-bottom: 6px; border: 2px solid transparent; }
+  .songGroup.cur { border-color: var(--accent2); }
+  .songGroup .gname { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .songGroup .seg { flex: 0 0 auto; }
+  .songGroup .seg button { flex: 0 0 auto; padding: 8px 10px; font-size: 13px; }
+  .seg { display: flex; background: #14171d; border-radius: 10px; padding: 3px; gap: 3px; }
+  .seg button { flex: 1; padding: 9px 6px; font-size: 14px; border-radius: 8px; background: transparent; color: var(--muted); }
+  .seg button.selected { background: var(--accent2); color: #111; }
+  .parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+  .parts .chip { border-radius: 12px; padding: 11px 4px; text-align: center; font-size: 14px; white-space: nowrap; }
+  #scoreBox { margin-top: 14px; }
+  .scoreBar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .scoreBar .seg { display: inline-flex; flex: 0 0 auto; }
+  .scoreBar .seg button { flex: 0 0 auto; padding: 7px 10px; font-size: 13px; }
+  .scoreBar .zoom { display: inline-flex; align-items: center; gap: 2px; background: var(--card2); border-radius: 10px; padding: 2px; }
+  .scoreBar .zoom button { padding: 6px 11px; font-size: 16px; background: transparent; }
+  @media (max-width: 400px) { .scoreBar .zoom span { display: none; } }
+  .scoreBar .zoom span { font-size: 12px; color: var(--muted); min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+  .fullBtn { margin-left: auto; padding: 8px 10px; font-size: 13px; background: var(--accent2); color: #111; }
+  .scorePos { margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .marksRow { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  .markBtn { flex: 0 0 auto; padding: 9px 12px; font-size: 14px; }
+  .marks { display: flex; gap: 6px; overflow-x: auto; flex: 1; scrollbar-width: none; padding: 2px 0; }
+  .marks::-webkit-scrollbar { display: none; }
+  .marks .mark { flex: 0 0 auto; }
+  details.more { margin-top: 12px; }
+  .chip.small { padding: 6px 10px; font-size: 13px; }
+  #player { margin-top: 12px; position: relative; }
+  #player .ptop { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  #player .ptitle { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #player .state { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--card2); color: var(--muted); font-weight: 700; flex: 0 0 auto; }
+  #player .state.on { background: var(--ok); color: #111; }
+  .seekRow { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .seekRow input[type=range] { flex: 1; height: 30px; margin: 0; }
+  .ctrls { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .ctrls button { background: transparent; padding: 10px 6px; font-size: 15px; min-width: 48px; }
+  .ctrls .playBtn { width: 58px; height: 58px; min-width: 58px; border-radius: 50%; background: var(--accent); color: #111; font-size: 24px; padding: 0; }
+  .ctrls .playBtn.on { background: #fff; }
+  .ctrls .rateBtn { background: var(--card2); border-radius: 999px; padding: 8px 12px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  #ratePop { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); background: var(--card); border: 1px solid #2c3240; border-radius: 14px; padding: 12px; box-shadow: 0 -6px 24px rgba(0,0,0,.45); z-index: 3; }
+  #ratePop .chips { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  #ratePop .chip { padding: 10px 0; font-size: 14px; border-radius: 10px; }
+  #ratePop .chip.selected { background: var(--accent2); color: #111; }
+  #ratePop input[type=range] { accent-color: var(--accent2); }
+  /* サーバーなし版: プレーヤーを画面下に固定して、楽譜を見ながら操作できるように */
+  body.static { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+  body.static #player { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0; padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); background: rgba(22,25,32,.97); border-top: 1px solid #2a2f3a; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+  body.static #player #ratePop { left: 10px; right: 10px; }
+  @media (min-width: 700px) { body { max-width: 760px; margin: 0 auto; } body.static #player > * { max-width: 732px; margin-left: auto; margin-right: auto; } }
 </style>
 </head>
 <body>
@@ -136,8 +191,8 @@
   </div>
 </header>
 
-<!-- ① パート設定 -->
-<div class="card">
+<!-- ① パート設定 (同期用) -->
+<div class="card" id="partCard">
   <h2><span><span class="num">1</span>自分のパート</span><span class="muted"><span id="myNameLabel"></span> <button class="ghost" id="changeName" style="padding:2px 6px">名前を変える</button></span></h2>
   <div id="partBlocks"></div>
   <div class="hint">曲ごとに自分が歌うパートを選びます。一度選べばこのスマホに記憶されます。</div>
@@ -179,52 +234,53 @@
 
 <!-- ③ ひとりで練習 -->
 <div class="card" id="soloCard">
-  <h2><span><span class="num">3</span>ひとりで練習</span></h2>
-  <div class="now"><span id="soloState" class="state">停止中</span><span id="soloTitle">—</span></div>
-  <div id="soloSongRow" class="chips" style="margin-top:10px"></div>
-  <input type="range" id="soloSeek" min="0" max="1000" value="0" step="1">
-  <div class="time"><span id="soloCur">0:00</span><span id="soloDur">0:00</span></div>
-  <div class="transport">
-    <button class="primary big" id="soloPlayBtn">▶ 再生</button>
-    <button class="big" id="soloPauseBtn">⏸ 停止</button>
-  </div>
-  <div class="row" style="margin-top:10px">
-    <button id="soloBack5">⏪ 5秒</button>
-    <button id="soloFwd5">5秒 ⏩</button>
-    <button id="soloRestart">⏮ 頭から</button>
-  </div>
-  <div class="rate">
-    <div class="row" style="justify-content:space-between"><span class="muted">速度（音程はそのまま）</span><strong id="rateVal">1.00x</strong></div>
-    <input type="range" id="rateSlider" min="50" max="150" value="100" step="5">
-    <div class="chips" id="ratePresets">
-      <button class="chip" data-rate="0.6">0.6x</button><button class="chip" data-rate="0.7">0.7x</button><button class="chip" data-rate="0.8">0.8x</button><button class="chip" data-rate="0.9">0.9x</button><button class="chip" data-rate="1">1.0x</button><button class="chip" data-rate="1.2">1.2x</button>
-    </div>
-  </div>
-  <div class="row" style="margin-top:10px;justify-content:space-between">
-    <button id="soloMark">📍 ここを記憶</button>
-    <span class="muted">記憶した位置をタップで移動</span>
-  </div>
-  <div id="soloMarks" class="chips" style="margin-top:8px"></div>
+  <h2 class="syncOnly"><span><span class="num">3</span>ひとりで練習</span></h2>
+  <div class="lbl">曲</div>
+  <div id="soloSongRow"></div>
+  <div class="lbl">自分のパート</div>
+  <div id="soloPartRow" class="chips parts"></div>
   <div id="scoreBox" class="hidden">
-    <div class="row" style="margin-top:14px;justify-content:space-between;align-items:center">
-      <span class="row" style="gap:6px"><strong>🎼 楽譜</strong>
-        <span class="chips" id="scoreModes" style="margin:0"><button class="chip" data-mode="flow">スクロール</button><button class="chip" data-mode="rows">2段</button></span></span>
-      <div class="row" style="gap:6px">
-        <button id="scoreZoomOut" class="chip">−</button><span id="scoreZoomVal" class="muted">1.0x</span><button id="scoreZoomIn" class="chip">＋</button>
-      </div>
+    <div class="scoreBar">
+      <span class="seg" id="scoreModes"><button data-mode="flow">スクロール</button><button data-mode="rows">2段</button></span>
+      <span class="zoom"><button id="scoreZoomOut">−</button><span id="scoreZoomVal">1.0x</span><button id="scoreZoomIn">＋</button></span>
+      <button id="flowFullBtn" class="hidden fullBtn">⛶ 全画面</button>
     </div>
     <div id="scoreView"><div id="scorePages"></div></div>
     <div id="flowView" class="hidden"><canvas id="flowCanvas"></canvas></div>
-    <button id="flowFullBtn" class="hidden" style="width:100%;margin-top:8px">⛶ 全画面で見る（スマホを横向きに）</button>
-    <div class="row" style="margin-top:6px;justify-content:space-between;align-items:center">
-      <span class="muted" id="scorePos">—</span>
-      <span class="row" style="gap:4px"><span class="muted">ずれ調整</span><button id="scoreOffMinus" class="chip">−0.1秒</button><span id="scoreOffVal" class="muted">0.0</span><button id="scoreOffPlus" class="chip">+0.1秒</button></span>
-    </div>
-    <div class="hint" id="scoreHint"></div>
+    <div class="muted scorePos" id="scorePos">—</div>
+  </div>
+  <div class="marksRow">
+    <button id="soloMark" class="markBtn">📍 ここを記憶</button>
+    <div id="soloMarks" class="marks"></div>
   </div>
   <div id="soloLock" class="lock hidden">リーダーが再生中のため、ひとり練習は止まっています。</div>
-  <div class="hint syncOnly">自分だけに聞こえます。リーダーが再生を始めると自動で止まり、みんなの再生に切り替わります。</div>
-  <div class="hint staticOnly">このページはサーバーなしで動きます。一度再生した音源はスマホに保存され、電波がなくても使えます。「みんなで合わせる」は練習当日のURLで。</div>
+  <details class="more">
+    <summary>使い方・細かい設定</summary>
+    <div class="row" style="margin-top:8px;gap:6px"><span class="muted">楽譜のずれ調整</span><button id="scoreOffMinus" class="chip small">−0.1秒</button><span id="scoreOffVal" class="muted">0.0</span><button id="scoreOffPlus" class="chip small">+0.1秒</button></div>
+    <div class="hint" id="scoreHint"></div>
+    <div class="hint">📍 で今の位置を記憶し、記憶した時間をタップするとそこへ移動します（✕で削除）。</div>
+    <div class="hint syncOnly">自分だけに聞こえます。リーダーが再生を始めると自動で止まり、みんなの再生に切り替わります。</div>
+    <div class="hint staticOnly">このページはサーバーなしで動きます。一度再生した音源はスマホに保存され、電波がなくても使えます。</div>
+  </details>
+  <div id="player">
+    <div class="ptop"><span id="soloState" class="state">停止中</span><span id="soloTitle" class="ptitle">—</span></div>
+    <div class="seekRow"><span id="soloCur">0:00</span><input type="range" id="soloSeek" min="0" max="1000" value="0" step="1"><span id="soloDur">0:00</span></div>
+    <div class="ctrls">
+      <button id="soloRestart" title="頭から">⏮</button>
+      <button id="soloBack5">−5秒</button>
+      <button id="soloPlayBtn" class="playBtn">▶</button>
+      <button id="soloPauseBtn" class="hidden">⏸</button>
+      <button id="soloFwd5">+5秒</button>
+      <button id="rateBtn" class="rateBtn"><span id="rateVal">1.00x</span></button>
+    </div>
+    <div id="ratePop" class="hidden">
+      <div class="row" style="justify-content:space-between"><span class="muted">速度（音程はそのまま）</span><button id="rateClose" class="ghost">閉じる</button></div>
+      <input type="range" id="rateSlider" min="50" max="150" value="100" step="5">
+      <div class="chips" id="ratePresets">
+        <button class="chip" data-rate="0.6">0.6x</button><button class="chip" data-rate="0.7">0.7x</button><button class="chip" data-rate="0.8">0.8x</button><button class="chip" data-rate="0.9">0.9x</button><button class="chip" data-rate="1">1.0x</button><button class="chip" data-rate="1.2">1.2x</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="card">
@@ -331,7 +387,7 @@
   const el = {};
   for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks',
     'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
-    'soloCard','soloState','soloTitle','soloSongRow','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
+    'soloCard','soloState','soloTitle','soloSongRow','soloPartRow','rateBtn','ratePop','rateClose','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
     'members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffRateBtn','ffMarkBtn','ffZoomBtn','ffPanel','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
 
   const isLeader = () => myId !== null && myId === leaderId;
@@ -673,7 +729,9 @@
     for (const b of el.ratePresets.querySelectorAll('button')) b.classList.toggle('selected', parseFloat(b.dataset.rate) === soloRate);
   }
   el.rateSlider.addEventListener('input', () => setSoloRate(el.rateSlider.value / 100));
-  el.ratePresets.onclick = e => { const b = e.target.closest('button'); if (b) setSoloRate(parseFloat(b.dataset.rate)); };
+  el.ratePresets.onclick = e => { const b = e.target.closest('button'); if (b) { setSoloRate(parseFloat(b.dataset.rate)); el.ratePop.classList.add('hidden'); } };
+  el.rateBtn.onclick = () => el.ratePop.classList.toggle('hidden');
+  el.rateClose.onclick = () => el.ratePop.classList.add('hidden');
   function selectSoloSong(name) {
     if (name === soloSong) return;
     soloStop(); soloPos = 0; soloSong = name;
@@ -681,7 +739,7 @@
     soloEnsureSrc();
     renderSolo();
   }
-  el.soloPlayBtn.onclick = async () => { await ensureCtx(); soloPlay(soloInfo ? soloPosition() : soloPos); };
+  el.soloPlayBtn.onclick = async () => { if (soloInfo) { soloStop(); return; } await ensureCtx(); soloPlay(soloPos); };
   el.soloPauseBtn.onclick = () => soloStop();
   el.soloRestart.onclick = () => soloInfo ? soloPlay(0) : (soloPos = 0, renderSolo());
   el.soloBack5.onclick = () => soloNudge(-5);
@@ -1272,13 +1330,50 @@
   }
   function renderSongChips(container, current, onPick, enabled) {
     container.innerHTML = '';
+    const groups = new Map();
     for (const name of Object.keys(songs)) {
+      const m = /^(.*?)[（(]([^）)]*)[）)]$/.exec(name);
+      const base = m ? m[1] : name;
+      if (!groups.has(base)) groups.set(base, []);
+      groups.get(base).push({ name, label: m ? m[2].replace(/版$/, '').replace('本番用カット', '本番カット') : 'この曲' });
+    }
+    for (const [base, vs] of groups) {
+      const g = document.createElement('div');
+      g.className = 'songGroup' + (vs.some(v => v.name === current) ? ' cur' : '');
+      const n = document.createElement('div');
+      n.className = 'gname'; n.textContent = base;
+      const seg = document.createElement('div');
+      seg.className = 'seg';
+      for (const v of vs) {
+        const b = document.createElement('button');
+        b.className = v.name === current ? 'selected' : '';
+        b.textContent = v.label;
+        b.disabled = !enabled;
+        b.onclick = () => onPick(v.name);
+        seg.appendChild(b);
+      }
+      g.append(n, seg);
+      container.appendChild(g);
+    }
+  }
+  function renderSoloParts() {
+    el.soloPartRow.innerHTML = '';
+    if (!soloSong || !songs[soloSong]) return;
+    const mine = partFor(soloSong);
+    for (const f of songs[soloSong]) {
+      const key = fileKey(soloSong, f);
       const b = document.createElement('button');
-      b.className = 'chip song' + (name === current ? ' selected' : '');
-      b.textContent = name;
-      b.disabled = !enabled;
-      b.onclick = () => onPick(name);
-      container.appendChild(b);
+      b.className = 'chip' + (key === mine ? ' selected' : '');
+      b.textContent = partName(key);
+      b.onclick = () => {
+        setPart(soloSong, key);
+        renderParts(); renderSync(); renderSolo(); sendStatus();
+        if (ctx) preloadAll();
+        const wasOn = !!soloInfo, pos = soloPosition();
+        soloStop(); soloEnsureSrc();
+        if (wasOn) soloPlay(pos);
+      };
+      el.soloPartRow.appendChild(b);
     }
   }
   function renderSync() {
@@ -1304,14 +1399,17 @@
     const locked = soloLocked();
     const key = soloFile();
     const on = !!soloInfo;
-    el.soloState.textContent = on ? '▶ 再生中' : '停止中';
+    el.soloState.textContent = on ? '再生中' : '停止中';
     el.soloState.className = 'state' + (on ? ' on' : '');
-    el.soloTitle.textContent = soloSong ? `${soloSong}　${key ? partName(key) : '（パート未選択）'}` : '曲を選んでください';
+    el.soloTitle.textContent = soloSong ? `${soloSong} ・ ${key ? partName(key) : 'パート未選択'}` : '曲を選んでください';
     el.soloCard.classList.toggle('dim', locked);
     el.soloCard.classList.toggle('active', on);
     el.soloLock.classList.toggle('hidden', !locked);
     renderSongChips(el.soloSongRow, soloSong, selectSoloSong, !locked);
-    for (const b of [el.soloPlayBtn, el.soloPauseBtn, el.soloBack5, el.soloFwd5, el.soloRestart]) b.disabled = locked || !key || !ctx;
+    renderSoloParts();
+    el.soloPlayBtn.textContent = on ? '⏸' : '▶';
+    el.soloPlayBtn.classList.toggle('on', on);
+    for (const b of [el.soloPlayBtn, el.soloPauseBtn, el.soloBack5, el.soloFwd5, el.soloRestart]) b.disabled = locked || !key;
     el.soloSeek.disabled = locked || !key;
     el.soloMark.disabled = locked || !key || !ctx;
     renderMarks();
