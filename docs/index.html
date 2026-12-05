@@ -64,6 +64,7 @@
   .strip .missing { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #666; background: #f3f3f3; font-size: 14px; text-align: center; padding: 12px; }
   .strip .lbl { position: absolute; right: 4px; top: 2px; font-size: 11px; color: #fff; background: rgba(0,0,0,0.45); padding: 1px 6px; border-radius: 8px; pointer-events: none; }
   .strip.next { opacity: 0.92; }
+  .scoreSkip { position: absolute; top: 0; bottom: 0; background: rgba(60,60,60,0.55); color: #fff; font-size: 12px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
   .scoreHL { position: absolute; top: 0; bottom: 0; background: rgba(255,138,61,0.22); border: 2px solid rgba(255,138,61,0.9); border-radius: 4px; pointer-events: none; box-sizing: border-box; }
   .scoreHead { position: absolute; top: 0; bottom: 0; width: 2px; background: #ff3b30; pointer-events: none; }
   #gate { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; z-index: 10; }
@@ -235,7 +236,21 @@
     let saved = null;
     try { saved = localStorage.getItem('acapera.file.' + song); } catch {}
     const keys = songs[song].map(f => fileKey(song, f));
-    return keys.includes(saved) ? saved : null;
+    if (keys.includes(saved)) return saved;
+    // 例: フル版で 1st を選んでいれば、本番用カット版も 1st にする (旧名「気まぐれロマンティック」の記憶も引き継ぐ)
+    const base = s => s.replace(/[（(][^）)]*[）)]$/, '');
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith('acapera.file.')) continue;
+        const other = k.slice('acapera.file.'.length);
+        if (other === song || base(other) !== base(song)) continue;
+        const name = partName(localStorage.getItem(k) || '');
+        const hit = keys.find(x => partName(x) === name);
+        if (hit) { setPart(song, hit); return hit; }
+      }
+    } catch {}
+    return null;
   }
   function setPart(song, key) {
     try { localStorage.setItem('acapera.file.' + song, key); } catch {}
@@ -279,7 +294,9 @@
     const i = key.indexOf('/');
     const song = key.slice(0, i), file = key.slice(i + 1);
     let n = file.replace(/\.[^.]+$/, '').replace(/【[^】]*】/g, '').replace(/-[a-z0-9]{6}$/, '');
+    const base = song.replace(/[（(][^）)]*[）)]$/, '');
     if (n.startsWith(song)) n = n.slice(song.length);
+    else if (base && n.startsWith(base)) n = n.slice(base.length);
     n = n.replace(/^[（(][^）)]*[）)]/, '').replace(/^[-_ 　]+/, '').replace(/パート練習$/, '').trim();
     return n || file;
   }
@@ -513,6 +530,15 @@
 
   // ====== ひとりで練習 (ローカル再生) ======
   // <audio> 要素を使う: 音程を保ったまま速度を変えられ、メモリも食わない
+  // 旧曲名「気まぐれロマンティック」の記憶をフル版に引き継ぐ
+  try {
+    for (const k of ['acapera.marks.', 'acapera.scoreOff.']) {
+      const v = localStorage.getItem(k + '気まぐれロマンティック');
+      if (v != null && localStorage.getItem(k + '気まぐれロマンティック（フル版）') == null) localStorage.setItem(k + '気まぐれロマンティック（フル版）', v);
+    }
+    if (localStorage.getItem('acapera.soloSong') === '気まぐれロマンティック') localStorage.setItem('acapera.soloSong', '気まぐれロマンティック（フル版）');
+  } catch {}
+
   let soloSong = null;
   try { soloSong = localStorage.getItem('acapera.soloSong'); } catch {}
   let soloInfo = null;                       // 再生中なら { key }
@@ -640,28 +666,39 @@
   let strips = [];            // [上の段, 下の段]
   const scoreOffKey = song => 'acapera.scoreOff.' + song;
   function scoreOffset() { let v = 0; try { v = parseFloat(localStorage.getItem(scoreOffKey(scoreSong))) || 0; } catch {} return v; }
+  // d.seq = 演奏順の小節番号 (カット版は途中を飛ばす)。starts[i] = seq の i 番目の開始秒 (offset 除く)
   function measureStarts(d) {
-    const arr = [0]; let t = 0, bpm = d.bpm;
-    for (let m = 1; m <= d.measures; m++) {
-      const ch = (d.tempo || []).find(x => x.from === m); if (ch) bpm = ch.bpm;
-      t += 60 / bpm * (d.beats || 4); arr.push(t);
-    }
-    return arr; // arr[m-1] = 小節 m の開始 (offset 除く)
+    let bpm = d.bpm;
+    const tempoAt = m => { let b = d.bpm; for (const x of (d.tempo || [])) if (m >= x.from) b = x.bpm; return b; };
+    const arr = [0]; let t = 0;
+    for (const m of d.seq) { t += 60 / tempoAt(m) * (d.beats || 4); arr.push(t); }
+    return arr;
   }
-  function timeToMeasure(t) {
+  // 秒 -> 演奏順の位置 (1始まり, 小数)
+  function timeToIndex(t) {
     const d = scoreData; if (!d) return 1;
     const x = t - d.offset - scoreOffset();
-    const st = d.starts;
+    const st = d.starts, n = d.seq.length;
     if (x <= 0) return 1;
-    let m = 1; while (m < d.measures && st[m] <= x) m++;
-    return Math.min(d.measures + 0.999, m + (x - st[m - 1]) / (st[m] - st[m - 1]));
+    let i = 1; while (i < n && st[i] <= x) i++;
+    return Math.min(n + 0.999, i + (x - st[i - 1]) / (st[i] - st[i - 1]));
   }
-  const measureToTime = m => scoreData ? scoreData.offset + scoreOffset() + scoreData.starts[Math.max(1, Math.min(scoreData.measures, m)) - 1] : 0;
+  // 小節番号 -> 秒 (カットで飛ばす小節なら次に演奏する小節)
+  function measureToTime(m) {
+    if (!scoreData) return 0;
+    let i = scoreData.seq.indexOf(m);
+    if (i < 0) i = scoreData.seq.findIndex(x => x > m);
+    if (i < 0) i = scoreData.seq.length - 1;
+    return scoreData.offset + scoreOffset() + scoreData.starts[i];
+  }
   async function loadScore(song) {
     if (scores.has(song)) return scores.get(song);
     let d = null;
     try { const r = await fetch('score/' + encodeURIComponent(song) + '/score.json', { cache: 'no-cache' }); if (r.ok) d = await r.json(); } catch {}
     if (d) {
+      d.seq = [];
+      for (const [a, b] of (d.sequence || [[1, d.measures]])) for (let m = a; m <= b; m++) d.seq.push(m);
+      d.played = new Set(d.seq);
       d.starts = measureStarts(d);
       d.base = 'score/' + encodeURIComponent(song) + '/';
       d.sys = [];  // 全ての段を順番に
@@ -681,8 +718,9 @@
     const lbl = document.createElement('div'); lbl.className = 'lbl';
     const hl = document.createElement('div'); hl.className = 'scoreHL';
     const head = document.createElement('div'); head.className = 'scoreHead';
-    div.append(img, miss, lbl, hl, head);
-    const st = { div, img, miss, lbl, hl, head, si: -1 };
+    const skips = document.createElement('div');
+    div.append(img, miss, skips, lbl, hl, head);
+    const st = { div, img, miss, lbl, hl, head, skips, si: -1 };
     // 小節をタップ → そこから再生
     div.addEventListener('click', ev => {
       if (st.si < 0 || !scoreData) return;
@@ -717,6 +755,15 @@
       st.miss.textContent = `${sy.from}〜${sy.to}小節（${pg.note || 'このページの楽譜はありません'}）`;
     }
     st.hl.style.display = 'none'; st.head.style.display = 'none';
+    // カット版で演奏しない小節は灰色で隠す
+    st.skips.innerHTML = '';
+    for (let k = 0; k < sy.x.length - 1; k++) {
+      if (scoreData.played.has(sy.from + k)) continue;
+      const sk = document.createElement('div'); sk.className = 'scoreSkip';
+      sk.style.left = (sy.x[k] * 100) + '%'; sk.style.width = ((sy.x[k + 1] - sy.x[k]) * 100) + '%';
+      sk.textContent = 'カット';
+      st.skips.appendChild(sk);
+    }
   }
   async function renderScore() {
     const song = soloSong;
@@ -742,21 +789,26 @@
   let lastScrollMeasure = -1;
   function scoreTick() {
     if (!scoreData || !strips.length) return;
-    const mf = timeToMeasure(ctx ? soloPosition() : soloPos);
-    const m = Math.max(1, Math.min(scoreData.measures, Math.floor(mf)));
-    const frac = Math.max(0, Math.min(1, mf - m));
+    const fi = timeToIndex(ctx ? soloPosition() : soloPos);
+    const idx = Math.max(1, Math.min(scoreData.seq.length, Math.floor(fi)));
+    const frac = Math.max(0, Math.min(1, fi - idx));
+    const m = scoreData.seq[idx - 1];
     const si = sysIndexOf(m);
     if (si < 0) return;
+    // 次の段 = この段を抜けた後に演奏する小節の段 (カットで飛ぶ場合はその先)
+    let ni = -1;
+    let nm = 0;
+    for (let j = idx; j < scoreData.seq.length; j++) { const s2 = sysIndexOf(scoreData.seq[j]); if (s2 !== si) { ni = s2; nm = scoreData.seq[j]; break; } }
     const [cur, nxt] = strips;
     setStrip(cur, si, 'いま');
-    setStrip(nxt, si + 1, '次');
+    setStrip(nxt, ni, ni >= 0 && ni !== si + 1 ? `次（${nm}小節へジャンプ）` : '次');
     const { sy } = scoreData.sys[si];
     const k = m - sy.from, x0 = sy.x[k], x1 = sy.x[k + 1];
     cur.hl.style.display = ''; cur.head.style.display = '';
     cur.hl.style.left = (x0 * 100) + '%'; cur.hl.style.width = ((x1 - x0) * 100) + '%';
     cur.head.style.left = ((x0 + (x1 - x0) * frac) * 100) + '%';
     const beat = Math.floor(frac * (scoreData.beats || 4)) + 1;
-    el.scorePos.textContent = `${m}小節目 ${beat}拍 / 全${scoreData.measures}小節`;
+    el.scorePos.textContent = `${m}小節目 ${beat}拍` + (scoreData.sequence ? `（${idx}/${scoreData.seq.length}小節め）` : ` / 全${scoreData.measures}小節`);
     // 拡大中は、いまの小節が見えるよう横にスクロール
     if (scoreZoom > 1 && m !== lastScrollMeasure) {
       lastScrollMeasure = m;
