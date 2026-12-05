@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>AcaPera 同期再生</title>
 <!--STATIC_FLAG-->
@@ -56,6 +56,8 @@
   body.static #syncCard, body.static #leaderBtn, body.static #roleBadge, body.static #changeName, body.static #membersBox, body.static .syncOnly { display: none !important; }
   body.static .staticOnly { display: block; }
   .staticOnly { display: none; }
+  /* ダブルタップでの拡大を無効化 (誤操作防止) */
+  html, body, button, input, a, .chip, .strip { touch-action: manipulation; }
   #scoreView { margin-top:8px; overflow-x: auto; overflow-y: hidden; background: #fff; border-radius: 10px; -webkit-overflow-scrolling: touch; }
   #scorePages { width: 100%; }
   #flowView { margin-top:8px; background: #fff; border-radius: 10px; overflow: hidden; touch-action: pan-y; }
@@ -69,6 +71,11 @@
   #ffSeek::before { content: ''; position: absolute; left: 0; right: 0; top: 14px; height: 4px; border-radius: 2px; background: #3a3f4b; }
   #ffSeekFill { position: absolute; left: 0; top: 14px; height: 4px; border-radius: 2px; background: var(--accent); width: 0; }
   #ffSeekThumb { position: absolute; top: 7px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px var(--accent); left: 0; }
+  #ffPanel { position: absolute; right: 8px; top: 48px; z-index: 2; background: #1a1d24; color: #eef0f4; border-radius: 12px; padding: 10px; box-shadow: 0 6px 20px rgba(0,0,0,0.35); max-width: min(90%, 460px); }
+  #ffPanel.hidden { display: none; }
+  #ffPanel .ttl { font-size: 12px; color: #8b93a3; margin-bottom: 6px; }
+  #ffPanel .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  #ffPanel button { padding: 6px 12px; font-size: 15px; }
   #flowFullBody { flex: 1; position: relative; overflow: hidden; display: flex; align-items: center; }
   #flowFullBody #flowCanvas { touch-action: none; }
   /* スマホが縦向きのときは、全画面表示ごと90度回して横長にする */
@@ -240,8 +247,11 @@
     <button id="ffFwd">5⏩</button>
     <span id="ffPos" class="muted"></span>
     <div id="ffSeek"><div id="ffSeekFill"></div><div id="ffSeekThumb"></div></div>
-    <button id="ffZoomOut">−</button><button id="ffZoomIn">＋</button>
+    <button id="ffRateBtn">1.0x</button>
+    <button id="ffMarkBtn">📍</button>
+    <button id="ffZoomBtn">🔍</button>
   </div>
+  <div id="ffPanel" class="hidden"></div>
   <div id="flowFullBody"></div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -317,7 +327,7 @@
   for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks',
     'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
     'soloCard','soloState','soloTitle','soloSongRow','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
-    'members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffZoomOut','ffZoomIn','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
+    'members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffRateBtn','ffMarkBtn','ffZoomBtn','ffPanel','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
 
   const isLeader = () => myId !== null && myId === leaderId;
   const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -1013,7 +1023,11 @@
   let flowFullOn = false, flowZoomSaved = 1;
   async function openFlowFull() {
     flowFullOn = true;
-    flowZoomSaved = scoreZoom; scoreZoom = 1;
+    flowZoomSaved = scoreZoom;
+    let fz = 0.75;   // 全画面は一段小さめが標準
+    try { const v = parseFloat(localStorage.getItem('acapera.scoreZoom.full')); if (v) fz = v; } catch {}
+    scoreZoom = fz;
+    ffPanelKind = null; renderFFPanel();
     el.flowFull.classList.remove('hidden');
     el.flowFullBody.appendChild(el.flowCanvas);
     document.body.style.overflow = 'hidden';
@@ -1039,6 +1053,7 @@
     if (!flowFullOn) return;
     flowFullOn = false;
     scoreZoom = flowZoomSaved;
+    ffPanelKind = null; el.ffPanel.classList.add('hidden');
     el.flowView.appendChild(el.flowCanvas);
     el.flowCanvas.style.height = '';
     el.flowFull.classList.add('hidden');
@@ -1078,8 +1093,57 @@
     soloInfo ? soloPlay(t) : (soloPos = t, renderSolo());
   });
   el.ffSeek.addEventListener('pointercancel', () => { ffSeeking = null; });
-  el.ffZoomIn.onclick = () => { scoreZoom = Math.min(2.5, Math.round((scoreZoom + 0.25) * 4) / 4); };
-  el.ffZoomOut.onclick = () => { scoreZoom = Math.max(0.5, Math.round((scoreZoom - 0.25) * 4) / 4); };
+  // 全画面のパネル (速度 / 位置の記憶 / 拡大縮小)
+  let ffPanelKind = null;
+  function ffPanel(kind) {
+    ffPanelKind = ffPanelKind === kind ? null : kind;
+    renderFFPanel();
+  }
+  function renderFFPanel() {
+    const p = el.ffPanel;
+    el.ffRateBtn.textContent = (Number.isInteger(soloRate) ? soloRate.toFixed(1) : String(+soloRate.toFixed(2))) + 'x';
+    p.classList.toggle('hidden', !ffPanelKind);
+    for (const [b, k] of [[el.ffRateBtn, 'rate'], [el.ffMarkBtn, 'mark'], [el.ffZoomBtn, 'zoom']]) b.classList.toggle('selected', ffPanelKind === k);
+    if (!ffPanelKind) return;
+    p.innerHTML = '';
+    const title = t => { const d = document.createElement('div'); d.className = 'ttl'; d.textContent = t; p.appendChild(d); };
+    const row = () => { const d = document.createElement('div'); d.className = 'chips'; p.appendChild(d); return d; };
+    const btn = (parent, label, fn, sel) => { const b = document.createElement('button'); b.className = 'chip' + (sel ? ' selected' : ''); b.innerHTML = label; b.onclick = fn; parent.appendChild(b); return b; };
+    if (ffPanelKind === 'rate') {
+      title('速度（音程はそのまま）');
+      const r = row();
+      for (const v of [0.6, 0.7, 0.8, 0.9, 1, 1.2]) btn(r, v.toFixed(1) + 'x', () => { setSoloRate(v); renderFFPanel(); }, Math.abs(soloRate - v) < 0.001);
+    } else if (ffPanelKind === 'mark') {
+      title('位置の記憶（タップでそこへ移動）');
+      const r = row();
+      btn(r, '＋ ここを記憶', () => { el.soloMark.click(); renderFFPanel(); });
+      const marks = soloSong ? marksFor(soloSong) : [];
+      for (const t of marks) {
+        const b = btn(r, `${fmt(t)}<span style="opacity:.6;font-size:11px">.${Math.round(t * 10) % 10}</span> <span class="x" style="opacity:.6">×</span>`, () => {
+          if (soloLocked() || !soloFile()) return;
+          flowDrag = 0; soloInfo ? soloPlay(t) : (soloPos = t, renderSolo());
+        });
+        b.querySelector('.x').onclick = e => {
+          e.stopPropagation();
+          if (!confirm(`${fmt(t)} の記憶を削除しますか？`)) return;
+          saveMarks(soloSong, marksFor(soloSong).filter(m => m !== t)); renderMarks(); renderFFPanel();
+        };
+      }
+      if (!marks.length) { const d = document.createElement('div'); d.className = 'ttl'; d.style.marginTop = '6px'; d.textContent = 'まだ記憶がありません'; p.appendChild(d); }
+    } else if (ffPanelKind === 'zoom') {
+      title('楽譜の大きさ');
+      const r = row();
+      btn(r, '−', () => { scoreZoom = Math.max(0.5, Math.round((scoreZoom - 0.25) * 4) / 4); saveFFZoom(); renderFFPanel(); });
+      const v = document.createElement('span'); v.textContent = scoreZoom.toFixed(2).replace(/0$/, '') + 'x'; v.style.alignSelf = 'center'; v.style.minWidth = '48px'; v.style.textAlign = 'center'; r.appendChild(v);
+      btn(r, '＋', () => { scoreZoom = Math.min(2.5, Math.round((scoreZoom + 0.25) * 4) / 4); saveFFZoom(); renderFFPanel(); });
+    }
+  }
+  const saveFFZoom = () => { try { localStorage.setItem('acapera.scoreZoom.full', String(scoreZoom)); } catch {} };
+  el.ffRateBtn.onclick = () => ffPanel('rate');
+  el.ffMarkBtn.onclick = () => ffPanel('mark');
+  el.ffZoomBtn.onclick = () => ffPanel('zoom');
+  // 楽譜を触ったらパネルを閉じる
+  el.flowCanvas.addEventListener('pointerdown', () => { if (flowFullOn && ffPanelKind) { ffPanelKind = null; renderFFPanel(); } }, true);
   // 指で左右にずらす / タップでその小節から再生
   (() => {
     let sx = 0, startDrag = 0, moved = false, active = false;
