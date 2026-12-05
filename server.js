@@ -9,6 +9,7 @@ const { WebSocketServer } = require('ws');
 const PORT = process.env.PORT || 3000;
 const AUDIO_DIR = path.join(__dirname, 'audio');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const SCORE_DIR = path.join(__dirname, 'score');
 const AUDIO_EXT = new Set(['.mp3', '.m4a', '.wav', '.ogg', '.aac', '.flac']);
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -23,6 +24,7 @@ const MIME = {
   '.flac': 'audio/flac',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.jpg': 'image/jpeg',
 };
 
 // サーバー時刻 (ms, 単調増加)。全端末はこの時計に合わせる。
@@ -111,6 +113,12 @@ const server = http.createServer((req, res) => {
     const fp = parts.length === 2 ? audioPath(parts[0], parts[1]) : null;
     if (!fp) { res.writeHead(404); res.end(); return; }
     sendFile(res, fp, req);
+    return;
+  }
+  if (p.startsWith('/score/')) { // 楽譜 (score/<曲>/score.json, pages/*.jpg)
+    const target = path.normalize(path.join(SCORE_DIR, p.slice('/score/'.length)));
+    if (!target.startsWith(SCORE_DIR)) { res.writeHead(403); res.end(); return; }
+    sendFile(res, target, req);
     return;
   }
   const rel = p === '/' ? 'index.html' : p.replace(/^\/+/, '');

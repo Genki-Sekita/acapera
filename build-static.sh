@@ -26,5 +26,7 @@ console.log(Object.entries(songs).map(([s,f])=>`${s}: ${f.length}曲`).join(", "
 mkdir -p docs/audio
 for d in audio/*/; do [ -d "$d" ] && cp -R "${d%/}" docs/audio/; done
 for f in audio/*.*; do [ -f "$f" ] && mkdir -p "docs/audio/その他" && cp "$f" "docs/audio/その他/"; done
+# 楽譜 (score/<曲名>/score.json + pages/*.jpg)
+[ -d score ] && cp -R score docs/score
 touch docs/.nojekyll
 echo "docs/ を生成しました ($(du -sh docs | cut -f1))"

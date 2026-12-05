@@ -56,6 +56,13 @@
   body.static #syncCard, body.static #leaderBtn, body.static #roleBadge, body.static #changeName, body.static #membersBox, body.static .syncOnly { display: none !important; }
   body.static .staticOnly { display: block; }
   .staticOnly { display: none; }
+  #scoreView { margin-top:8px; height: 62vh; overflow: auto; background: #fff; border-radius: 10px; -webkit-overflow-scrolling: touch; position: relative; }
+  #scorePages { width: 100%; }
+  .scorePage { position: relative; width: 100%; background: #fff; border-bottom: 2px solid #ccc; }
+  .scorePage img { display: block; width: 100%; height: auto; }
+  .scorePage .missing { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #666; background: #f3f3f3; font-size: 14px; text-align: center; padding: 20px; }
+  .scoreHL { position: absolute; background: rgba(255,138,61,0.22); border: 2px solid rgba(255,138,61,0.9); border-radius: 4px; pointer-events: none; box-sizing: border-box; }
+  .scoreHead { position: absolute; width: 2px; background: #ff3b30; pointer-events: none; }
   #gate { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; z-index: 10; }
   #gate input { font-size: 18px; padding: 12px; border-radius: 10px; border: 1px solid #333; background: var(--card); color: #fff; width: 100%; max-width: 320px; text-align: center; }
   details summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }
@@ -171,6 +178,23 @@
     <span class="muted">記憶した位置をタップで移動</span>
   </div>
   <div id="soloMarks" class="chips" style="margin-top:8px"></div>
+  <div id="scoreBox" class="hidden">
+    <div class="row" style="margin-top:14px;justify-content:space-between;align-items:center">
+      <strong>🎼 楽譜</strong>
+      <div class="row" style="gap:6px">
+        <button id="scoreFollow" class="chip selected">自動で追う</button>
+        <button id="scoreZoomOut" class="chip">−</button><span id="scoreZoomVal" class="muted">1.0x</span><button id="scoreZoomIn" class="chip">＋</button>
+      </div>
+    </div>
+    <div id="scoreView">
+      <div id="scorePages"></div>
+    </div>
+    <div class="row" style="margin-top:6px;justify-content:space-between;align-items:center">
+      <span class="muted" id="scorePos">—</span>
+      <span class="row" style="gap:4px"><span class="muted">ずれ調整</span><button id="scoreOffMinus" class="chip">−0.1秒</button><span id="scoreOffVal" class="muted">0.0</span><button id="scoreOffPlus" class="chip">+0.1秒</button></span>
+    </div>
+    <div class="hint">小節をタップするとそこから再生します。楽譜を自分でスクロールすると追従が一時停止します（「自動で追う」で再開）。</div>
+  </div>
   <div id="soloLock" class="lock hidden">リーダーが再生中のため、ひとり練習は止まっています。</div>
   <div class="hint syncOnly">自分だけに聞こえます。リーダーが再生を始めると自動で止まり、みんなの再生に切り替わります。</div>
   <div class="hint staticOnly">このページはサーバーなしで動きます。一度再生した音源はスマホに保存され、電波がなくても使えます。「みんなで合わせる」は練習当日のURLで。</div>
@@ -247,7 +271,7 @@
   for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks',
     'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
     'soloCard','soloState','soloTitle','soloSongRow','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
-    'members','memberCount','urlText','qr']) el[id] = $(id);
+    'members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreFollow','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal']) el[id] = $(id);
 
   const isLeader = () => myId !== null && myId === leaderId;
   const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -608,6 +632,127 @@
     soloInfo ? soloPlay(p) : (soloPos = p, renderSolo());
   });
 
+  // ====== 楽譜 (score/<曲>/score.json) ======
+  // 再生位置 (秒) -> 小節番号 (1始まり, 小数) の対応は bpm と offset から計算。tempo で途中のテンポ変更に対応
+  const scores = new Map();   // song -> data | null
+  let scoreSong = null, scoreData = null, scoreZoom = 1, scoreFollowOn = true, scoreUserScrollUntil = 0, scoreLastSys = -1;
+  let scoreHL = null, scoreHead = null;
+  const scoreOffKey = song => 'acapera.scoreOff.' + song;
+  function scoreOffset() { let v = 0; try { v = parseFloat(localStorage.getItem(scoreOffKey(scoreSong))) || 0; } catch {} return v; }
+  // 小節ごとの開始秒 (テンポ変更込み) を前計算
+  function measureStarts(d) {
+    const arr = [0]; let t = 0, bpm = d.bpm;
+    for (let m = 1; m <= d.measures; m++) {
+      const ch = (d.tempo || []).find(x => x.from === m); if (ch) bpm = ch.bpm;
+      t += 60 / bpm * (d.beats || 4); arr.push(t);
+    }
+    return arr; // arr[m-1] = 小節 m の開始 (offset 除く)
+  }
+  function timeToMeasure(t) {
+    const d = scoreData; if (!d) return 0;
+    const x = t - d.offset - scoreOffset();
+    const st = d.starts;
+    if (x <= 0) return 1;
+    let m = 1; while (m < d.measures && st[m] <= x) m++;
+    return m + (x - st[m - 1]) / (st[m] - st[m - 1]);
+  }
+  const measureToTime = m => scoreData ? scoreData.offset + scoreOffset() + scoreData.starts[Math.max(0, Math.min(scoreData.measures, m) - 1)] : 0;
+  async function loadScore(song) {
+    if (scores.has(song)) return scores.get(song);
+    let d = null;
+    try { const r = await fetch('score/' + encodeURIComponent(song) + '/score.json', { cache: 'no-cache' }); if (r.ok) d = await r.json(); } catch {}
+    if (d) { d.starts = measureStarts(d); d.base = 'score/' + encodeURIComponent(song) + '/'; }
+    scores.set(song, d);
+    return d;
+  }
+  function findMeasure(m) { // 小節番号 -> {page, sys, idx}
+    const pages = scoreData.pages;
+    for (let p = 0; p < pages.length; p++) for (let s = 0; s < pages[p].systems.length; s++) {
+      const sy = pages[p].systems[s];
+      if (m >= sy.from && m <= sy.to) return { page: p, sys: sy, idx: m - sy.from, sysNo: p * 10 + s };
+    }
+    return null;
+  }
+  async function renderScore() {
+    const song = soloSong;
+    if (scoreSong !== song) {
+      scoreSong = song; scoreData = null; el.scorePages.innerHTML = ''; scoreLastSys = -1;
+      el.scoreBox.classList.add('hidden');
+      if (!song) return;
+      const d = await loadScore(song);
+      if (scoreSong !== song) return;
+      scoreData = d;
+      if (!d) return;
+      el.scoreBox.classList.remove('hidden');
+      d.pages.forEach((pg, i) => {
+        const div = document.createElement('div');
+        div.className = 'scorePage';
+        div.style.aspectRatio = `${pg.w} / ${pg.h}`;
+        if (pg.file) { const img = document.createElement('img'); img.src = d.base + pg.file; img.loading = i < 2 ? 'eager' : 'lazy'; img.decoding = 'async'; div.appendChild(img); }
+        else { const ms = document.createElement('div'); ms.className = 'missing'; ms.textContent = pg.note || '（このページの楽譜はありません）'; div.appendChild(ms); }
+        // 小節タップでそこから再生
+        div.addEventListener('click', ev => {
+          const r = div.getBoundingClientRect(); const fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
+          for (const sy of pg.systems) {
+            if (fy < sy.y0 - 0.02 || fy > sy.y1 + 0.02) continue;
+            for (let k = 0; k < sy.x.length - 1; k++) if (fx >= sy.x[k] && fx < sy.x[k + 1]) {
+              const t = measureToTime(sy.from + k);
+              if (!soloLocked() && soloFile()) { soloInfo ? soloPlay(t) : (soloPos = t, renderSolo()); scoreFollowOn = true; renderScoreFollowBtn(); scoreUserScrollUntil = 0; }
+              return;
+            }
+          }
+        });
+        el.scorePages.appendChild(div);
+      });
+      scoreHL = document.createElement('div'); scoreHL.className = 'scoreHL';
+      scoreHead = document.createElement('div'); scoreHead.className = 'scoreHead';
+      el.scoreOffVal.textContent = scoreOffset().toFixed(1);
+      applyScoreZoom();
+    }
+  }
+  function applyScoreZoom() { el.scorePages.style.width = (scoreZoom * 100) + '%'; el.scoreZoomVal.textContent = scoreZoom.toFixed(1) + 'x'; scoreLastSys = -1; }
+  function renderScoreFollowBtn() { el.scoreFollow.classList.toggle('selected', scoreFollowOn); el.scoreFollow.textContent = scoreFollowOn ? '自動で追う' : '追従オフ'; }
+  el.scoreFollow.onclick = () => { scoreFollowOn = !scoreFollowOn; scoreUserScrollUntil = 0; scoreLastSys = -1; renderScoreFollowBtn(); };
+  el.scoreZoomIn.onclick = () => { scoreZoom = Math.min(3, Math.round((scoreZoom + 0.25) * 4) / 4); applyScoreZoom(); };
+  el.scoreZoomOut.onclick = () => { scoreZoom = Math.max(1, Math.round((scoreZoom - 0.25) * 4) / 4); applyScoreZoom(); };
+  const bumpOff = dv => { if (!scoreSong) return; const v = Math.round((scoreOffset() + dv) * 10) / 10; try { localStorage.setItem(scoreOffKey(scoreSong), String(v)); } catch {} el.scoreOffVal.textContent = v.toFixed(1); };
+  el.scoreOffMinus.onclick = () => bumpOff(-0.1);
+  el.scoreOffPlus.onclick = () => bumpOff(0.1);
+  // 手でスクロールしたら数秒間は追従しない
+  let scoreAutoScrolling = false;
+  el.scoreView.addEventListener('scroll', () => { if (!scoreAutoScrolling) scoreUserScrollUntil = performance.now() + 4000; }, { passive: true });
+  el.scoreView.addEventListener('touchstart', () => { scoreUserScrollUntil = performance.now() + 4000; }, { passive: true });
+  // 毎フレーム: いまの小節を強調し、段が変わったらスクロール
+  function scoreTick() {
+    if (!scoreData || el.scoreBox.classList.contains('hidden')) return;
+    const t = ctx ? soloPosition() : 0;
+    const mf = timeToMeasure(t);
+    const m = Math.max(1, Math.min(scoreData.measures, Math.floor(mf)));
+    const frac = Math.max(0, Math.min(1, mf - m));
+    const f = findMeasure(m);
+    if (!f) return;
+    const pageDiv = el.scorePages.children[f.page];
+    if (!pageDiv) return;
+    if (scoreHL.parentNode !== pageDiv) { pageDiv.appendChild(scoreHL); pageDiv.appendChild(scoreHead); }
+    const sy = f.sys, x0 = sy.x[f.idx], x1 = sy.x[f.idx + 1];
+    scoreHL.style.left = (x0 * 100) + '%'; scoreHL.style.width = ((x1 - x0) * 100) + '%';
+    scoreHL.style.top = ((sy.y0 - 0.015) * 100) + '%'; scoreHL.style.height = ((sy.y1 - sy.y0 + 0.03) * 100) + '%';
+    scoreHead.style.left = ((x0 + (x1 - x0) * frac) * 100) + '%'; scoreHead.style.top = scoreHL.style.top; scoreHead.style.height = scoreHL.style.height;
+    const beat = Math.floor(frac * (scoreData.beats || 4)) + 1;
+    el.scorePos.textContent = `${m}小節目 ${beat}拍 / 全${scoreData.measures}小節`;
+    if (scoreFollowOn && performance.now() > scoreUserScrollUntil && f.sysNo !== scoreLastSys) {
+      scoreLastSys = f.sysNo;
+      const pr = pageDiv.getBoundingClientRect(), vr = el.scoreView.getBoundingClientRect();
+      const sysTop = pr.top - vr.top + el.scoreView.scrollTop + pr.height * (sy.y0 - 0.03);
+      const sysH = pr.height * (sy.y1 - sy.y0 + 0.06);
+      const target = Math.max(0, sysTop - Math.max(0, (vr.height - sysH) / 2));
+      const left = Math.max(0, pr.left - vr.left + el.scoreView.scrollLeft + pr.width * x0 - 20);
+      scoreAutoScrolling = true;
+      el.scoreView.scrollTo({ top: target, left: scoreZoom > 1 ? left : 0, behavior: 'smooth' });
+      setTimeout(() => { scoreAutoScrolling = false; }, 700);
+    }
+  }
+
   // ====== 描画 ======
   function renderAll() { renderRole(); renderParts(); renderSync(); renderSolo(); renderMembers(); }
   function renderRole() {
@@ -699,6 +844,7 @@
     el.soloSeek.disabled = locked || !key;
     el.soloMark.disabled = locked || !key || !ctx;
     renderMarks();
+    renderScore();
   }
   function renderMembers() {
     el.memberCount.textContent = `${members.length}人`;
@@ -734,6 +880,7 @@
       el.soloCur.textContent = fmt(p);
       el.soloSeek.value = sd ? Math.round(p / sd * 1000) : 0;
     }
+    scoreTick();
     requestAnimationFrame(tick);
   }
 
