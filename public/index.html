@@ -58,6 +58,8 @@
   .staticOnly { display: none; }
   #scoreView { margin-top:8px; overflow-x: auto; overflow-y: hidden; background: #fff; border-radius: 10px; -webkit-overflow-scrolling: touch; }
   #scorePages { width: 100%; }
+  #flowView { margin-top:8px; background: #fff; border-radius: 10px; overflow: hidden; touch-action: pan-y; }
+  #flowCanvas { display: block; width: 100%; }
   .strip { position: relative; width: 100%; overflow: hidden; background: #fff; }
   .strip + .strip { border-top: 3px dashed #bbb; }
   .strip img { position: absolute; left: 0; top: 0; width: 100%; height: auto; display: block; }
@@ -185,17 +187,19 @@
   <div id="soloMarks" class="chips" style="margin-top:8px"></div>
   <div id="scoreBox" class="hidden">
     <div class="row" style="margin-top:14px;justify-content:space-between;align-items:center">
-      <strong>🎼 楽譜</strong>
+      <span class="row" style="gap:6px"><strong>🎼 楽譜</strong>
+        <span class="chips" id="scoreModes" style="margin:0"><button class="chip" data-mode="flow">スクロール</button><button class="chip" data-mode="rows">2段</button></span></span>
       <div class="row" style="gap:6px">
         <button id="scoreZoomOut" class="chip">−</button><span id="scoreZoomVal" class="muted">1.0x</span><button id="scoreZoomIn" class="chip">＋</button>
       </div>
     </div>
     <div id="scoreView"><div id="scorePages"></div></div>
+    <div id="flowView" class="hidden"><canvas id="flowCanvas"></canvas></div>
     <div class="row" style="margin-top:6px;justify-content:space-between;align-items:center">
       <span class="muted" id="scorePos">—</span>
       <span class="row" style="gap:4px"><span class="muted">ずれ調整</span><button id="scoreOffMinus" class="chip">−0.1秒</button><span id="scoreOffVal" class="muted">0.0</span><button id="scoreOffPlus" class="chip">+0.1秒</button></span>
     </div>
-    <div class="hint">上がいま歌っている段、下が次の段です。小節をタップするとそこから再生します。</div>
+    <div class="hint" id="scoreHint"></div>
   </div>
   <div id="soloLock" class="lock hidden">リーダーが再生中のため、ひとり練習は止まっています。</div>
   <div class="hint syncOnly">自分だけに聞こえます。リーダーが再生を始めると自動で止まり、みんなの再生に切り替わります。</div>
@@ -287,7 +291,7 @@
   for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks',
     'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
     'soloCard','soloState','soloTitle','soloSongRow','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
-    'members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal']) el[id] = $(id);
+    'members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint']) el[id] = $(id);
 
   const isLeader = () => myId !== null && myId === leaderId;
   const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -705,7 +709,9 @@
       d.sys = [];  // 全ての段を順番に
       for (const pg of d.pages) for (const sy of pg.systems) d.sys.push({ pg, sy });
       // 画像を先読み (一度読めばスマホに保存される)
-      for (const pg of d.pages) if (pg.file) { const im = new Image(); im.src = d.base + pg.file; }
+      d.imgs = {};
+      for (const pg of d.pages) if (pg.file) { const im = new Image(); im.src = d.base + pg.file; d.imgs[pg.file] = im; }
+      buildFlow(d);
     }
     scores.set(song, d);
     return d;
@@ -800,11 +806,189 @@
     strips = [makeStrip('cur'), makeStrip('next')];
     for (const st of strips) el.scorePages.appendChild(st.div);
     el.scoreOffVal.textContent = scoreOffset().toFixed(1);
+    applyScoreMode();
+  }
+  // 表示モード: flow = 1段を横に流す / rows = いまの段＋次の段
+  let scoreMode = 'flow';
+  try { scoreMode = localStorage.getItem('acapera.scoreMode') || 'flow'; } catch {}
+  const zoomKey = () => 'acapera.scoreZoom.' + scoreMode;
+  function applyScoreMode() {
+    for (const b of el.scoreModes.querySelectorAll('button')) b.classList.toggle('selected', b.dataset.mode === scoreMode);
+    el.scoreView.classList.toggle('hidden', scoreMode !== 'rows');
+    el.flowView.classList.toggle('hidden', scoreMode !== 'flow');
+    el.scoreHint.textContent = scoreMode === 'flow'
+      ? '再生に合わせて楽譜が左へ流れます。赤い線がいまの位置です。指で左右にずらして先を見られます。小節をタップするとそこから再生します。'
+      : '上がいま歌っている段、下が次の段です。小節をタップするとそこから再生します。';
+    let z = scoreMode === 'flow' ? 1 : 1;
+    try { const v = parseFloat(localStorage.getItem(zoomKey())); if (v) z = v; } catch {}
+    scoreZoom = z;
     applyScoreZoom();
   }
-  function applyScoreZoom() { el.scorePages.style.width = (scoreZoom * 100) + '%'; el.scoreZoomVal.textContent = scoreZoom.toFixed(1) + 'x'; }
+  el.scoreModes.addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    scoreMode = b.dataset.mode;
+    try { localStorage.setItem('acapera.scoreMode', scoreMode); } catch {}
+    applyScoreMode();
+  });
+  function applyScoreZoom() {
+    el.scorePages.style.width = (scoreMode === 'rows' ? Math.max(1, scoreZoom) * 100 : 100) + '%';
+    el.scoreZoomVal.textContent = scoreZoom.toFixed(2).replace(/0$/, '') + 'x';
+    try { localStorage.setItem(zoomKey(), String(scoreZoom)); } catch {}
+  }
   el.scoreZoomIn.onclick = () => { scoreZoom = Math.min(2.5, Math.round((scoreZoom + 0.25) * 4) / 4); applyScoreZoom(); };
-  el.scoreZoomOut.onclick = () => { scoreZoom = Math.max(1, Math.round((scoreZoom - 0.25) * 4) / 4); applyScoreZoom(); };
+  el.scoreZoomOut.onclick = () => { scoreZoom = Math.max(scoreMode === 'flow' ? 0.5 : 1, Math.round((scoreZoom - 0.25) * 4) / 4); applyScoreZoom(); };
+
+  // ====== スクロール楽譜 (全段を演奏順に1本の帯へつなぐ) ======
+  // 段ごとに五線の位置が少しずつ違うので、各段を「五線の上端/下端」を目印に区切って
+  // 共通の高さ配置 (テンプレート) へ縦に伸縮して描く → つなぎ目で五線がそろう
+  function anchorsOf(sy) {
+    const sv = sy.staves; if (!sv || sv.length < 2) return null;
+    const a = [sv[0][0] - 0.045];
+    for (const [t, b] of sv) a.push(t, b);
+    a.push(sv[sv.length - 1][1] + 0.024);
+    return a;
+  }
+  function buildFlow(d) {
+    const segs = [];
+    let tmpl = null, cnt = 0;
+    for (const { pg, sy } of d.sys) {
+      const a = anchorsOf(sy); if (!a) continue;
+      const rel = a.map(v => (v - a[0]) * pg.h);
+      if (!tmpl) tmpl = rel.map(() => 0);
+      if (rel.length === tmpl.length) { rel.forEach((v, i) => tmpl[i] += v); cnt++; }
+    }
+    if (!tmpl || !cnt) { d.flow = null; return; }
+    tmpl = tmpl.map(v => v / cnt);
+    let x = 0;
+    d.seq.forEach((m, i) => {
+      const si = d.sys.findIndex(({ sy }) => m >= sy.from && m <= sy.to);
+      if (si < 0) return;
+      const { pg, sy } = d.sys[si];
+      const k = m - sy.from;
+      const a = anchorsOf(sy);
+      const w = (sy.x[k + 1] - sy.x[k]) * pg.w;
+      const jump = i > 0 && d.seq[i - 1] !== m - 1 ? d.seq[i - 1] : 0;   // 直前がカットで飛んでいる
+      segs.push({ m, i, pg, sy, si, sx: sy.x[k] * pg.w, w, a: a ? a.map(v => v * pg.h) : null, x, jump, first: k === 0 && !jump });
+      x += w;
+    });
+    d.flow = { segs, tmpl, width: x, height: tmpl[tmpl.length - 1] };
+  }
+  // 段の切れ目に入るト音記号・調号を、いまの段から左端に固定表示する
+  const CLEF_W = 70;   // ページ画像上の幅 (px)
+  let flowDrag = 0, flowDragging = false, flowManualUntil = 0, flowLastIdx = -1;
+  function drawSlice(g, img, a, tmpl, sx, sw, dx, dw, z) {
+    for (let b = 0; b < tmpl.length - 1; b++) {
+      const sy0 = a[b], sh = a[b + 1] - a[b];
+      const dy0 = tmpl[b] * z, dh = (tmpl[b + 1] - tmpl[b]) * z;
+      if (sh <= 0 || dh <= 0) continue;
+      g.drawImage(img, sx, sy0, sw, sh, dx, dy0, dw, dh);
+    }
+  }
+  function drawFlow(fi) {
+    const d = scoreData, F = d && d.flow; if (!F) return;
+    const cv = el.flowCanvas, dpr = window.devicePixelRatio || 1;
+    const cssW = el.flowView.clientWidth; if (!cssW) return;
+    // 倍率1 で帯の高さが約 260px (画面幅が狭いときは少し低く)
+    const base = Math.min(260, cssW * 0.75) / F.height;
+    const z = base * scoreZoom;               // ページ px -> CSS px
+    const cssH = Math.round(F.height * z);
+    if (cv.width !== Math.round(cssW * dpr) || cv.height !== Math.round(cssH * dpr)) {
+      cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr); cv.style.height = cssH + 'px';
+    }
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, cssW, cssH);
+    const idx = Math.max(1, Math.min(F.segs.length, Math.floor(fi)));
+    const frac = Math.max(0, Math.min(1, fi - idx));
+    const cur = F.segs[idx - 1];
+    const clefW = CLEF_W * z;
+    const playX = clefW + (cssW - clefW) * 0.32;          // 赤線の位置 (固定)
+    const pos = (cur.x + cur.w * frac) * z;               // 帯の中での現在位置 (CSS px)
+    // 指でずらした分 (再生中は数秒で戻る)
+    if (!flowDragging && performance.now() > flowManualUntil && soloInfo) flowDrag *= 0.9;
+    if (Math.abs(flowDrag) < 0.5 && !flowDragging) flowDrag = 0;
+    const left = pos - playX + flowDrag;                  // 画面左端に来る帯の位置
+    const k = myStaff();
+    // 小節を描く
+    g.font = '11px -apple-system, sans-serif'; g.textBaseline = 'top';
+    let lo = 0, hi = F.segs.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if ((F.segs[mid].x + F.segs[mid].w) * z < left + clefW) lo = mid + 1; else hi = mid; }
+    for (let i = lo; i < F.segs.length; i++) {
+      const sgm = F.segs[i];
+      const dx = sgm.x * z - left;
+      if (dx > cssW) break;
+      const img = d.imgs[sgm.pg.file];
+      if (img && img.complete && img.naturalWidth && sgm.a) drawSlice(g, img, sgm.a, F.tmpl, sgm.sx, sgm.w, dx, sgm.w * z + 0.5, z);
+      // 小節番号
+      g.fillStyle = sgm.i === idx - 1 ? '#d4570f' : '#888';
+      g.fillText(String(sgm.m), dx + 3, 2);
+      if (sgm.jump) {   // カットのつなぎ目
+        g.strokeStyle = '#e0245e'; g.lineWidth = 2; g.setLineDash([6, 4]);
+        g.beginPath(); g.moveTo(dx, 0); g.lineTo(dx, cssH); g.stroke(); g.setLineDash([]);
+        const label = `✂ ${sgm.jump + 1}〜${sgm.m - 1} カット`;
+        g.font = 'bold 11px -apple-system, sans-serif';
+        const tw = g.measureText(label).width + 8;
+        g.fillStyle = 'rgba(224,36,94,0.9)'; g.fillRect(dx - tw / 2, cssH - 18, tw, 16);
+        g.fillStyle = '#fff'; g.fillText(label, dx - tw / 2 + 4, cssH - 16);
+        g.font = '11px -apple-system, sans-serif';
+      }
+    }
+    // 自分のパート (楽譜の上から薄く重ねる)
+    if (k >= 0 && F.tmpl.length >= 2 * k + 3) {
+      const t0 = (F.tmpl[1 + 2 * k] - 0.011 * cur.pg.h) * z, t1 = (F.tmpl[2 + 2 * k] + 0.024 * cur.pg.h) * z;
+      g.fillStyle = 'rgba(61,214,255,0.13)'; g.fillRect(0, t0, cssW, t1 - t0);
+    }
+    // いまの小節
+    const cx = cur.x * z - left;
+    g.fillStyle = 'rgba(255,138,61,0.16)'; g.fillRect(cx, 0, cur.w * z, cssH);
+    g.strokeStyle = 'rgba(255,138,61,0.9)'; g.lineWidth = 2; g.strokeRect(cx + 1, 1, cur.w * z - 2, cssH - 2);
+    // 左端: ト音記号・調号 (いまの位置の段から)
+    const leftSeg = F.segs[Math.max(0, lo)] || cur;
+    const img0 = d.imgs[leftSeg.pg.file];
+    g.fillStyle = '#fff'; g.fillRect(0, 0, clefW, cssH);
+    if (img0 && img0.complete && img0.naturalWidth && leftSeg.a) {
+      const sx = leftSeg.sy.x[0] * leftSeg.pg.w - CLEF_W - (leftSeg.si === 0 ? 28 : 0);
+      drawSlice(g, img0, leftSeg.a, F.tmpl, sx, CLEF_W, 0, clefW, z);
+    }
+    if (k >= 0 && F.tmpl.length >= 2 * k + 3) {
+      const t0 = (F.tmpl[1 + 2 * k] - 0.011 * cur.pg.h) * z, t1 = (F.tmpl[2 + 2 * k] + 0.024 * cur.pg.h) * z;
+      g.fillStyle = 'rgba(61,214,255,0.13)'; g.fillRect(0, t0, clefW, t1 - t0);
+      g.fillStyle = 'rgba(61,170,255,0.75)'; g.fillRect(0, t0, 4, t1 - t0);
+    }
+    g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(clefW, 0, 1, cssH);
+    // 赤線 (いまの位置)。指でずらしている間は線も一緒に動く
+    const hx = playX - flowDrag;
+    if (hx > clefW) { g.fillStyle = '#ff3b30'; g.fillRect(hx - 1, 0, 2, cssH); }
+    flowState = { left, z, clefW };
+  }
+  let flowState = null;
+  // 指で左右にずらす / タップでその小節から再生
+  (() => {
+    let sx = 0, startDrag = 0, moved = false, active = false;
+    el.flowCanvas.addEventListener('pointerdown', ev => { active = true; moved = false; sx = ev.clientX; startDrag = flowDrag; });
+    el.flowCanvas.addEventListener('pointermove', ev => {
+      if (!active) return;
+      const dx = ev.clientX - sx;
+      if (Math.abs(dx) > 8) { moved = true; flowDragging = true; }
+      if (moved) { flowDrag = startDrag - dx; flowManualUntil = performance.now() + 3000; }
+    });
+    const end = ev => {
+      if (!active) return; active = false; flowDragging = false;
+      if (moved) { flowManualUntil = performance.now() + 3000; return; }
+      if (!flowState || !scoreData || !scoreData.flow) return;
+      const r = el.flowCanvas.getBoundingClientRect();
+      const x = ev.clientX - r.left;
+      if (x < flowState.clefW) return;
+      const bx = (x + flowState.left) / flowState.z;
+      const sgm = scoreData.flow.segs.find(s => bx >= s.x && bx < s.x + s.w);
+      if (!sgm) return;
+      const t = scoreData.offset + scoreOffset() + scoreData.starts[sgm.i];
+      flowDrag = 0;
+      if (!soloLocked() && soloFile()) { soloInfo ? soloPlay(t) : (soloPos = t, renderSolo()); }
+    };
+    el.flowCanvas.addEventListener('pointerup', end);
+    el.flowCanvas.addEventListener('pointercancel', () => { active = false; flowDragging = false; });
+  })();
   const bumpOff = dv => { if (!scoreSong) return; const v = Math.round((scoreOffset() + dv) * 10) / 10; try { localStorage.setItem(scoreOffKey(scoreSong), String(v)); } catch {} el.scoreOffVal.textContent = v.toFixed(1); };
   el.scoreOffMinus.onclick = () => bumpOff(-0.1);
   el.scoreOffPlus.onclick = () => bumpOff(0.1);
@@ -812,6 +996,14 @@
   function scoreTick() {
     if (!scoreData || !strips.length) return;
     const fi = timeToIndex(ctx ? soloPosition() : soloPos);
+    if (scoreMode === 'flow') {
+      drawFlow(fi);
+      const idx = Math.max(1, Math.min(scoreData.seq.length, Math.floor(fi)));
+      const beat = Math.floor(Math.max(0, Math.min(0.999, fi - idx)) * (scoreData.beats || 4)) + 1;
+      const m = scoreData.seq[idx - 1];
+      el.scorePos.textContent = `${m}小節目 ${beat}拍` + (scoreData.sequence ? `（${idx}/${scoreData.seq.length}小節め）` : ` / 全${scoreData.measures}小節`);
+      return;
+    }
     const idx = Math.max(1, Math.min(scoreData.seq.length, Math.floor(fi)));
     const frac = Math.max(0, Math.min(1, fi - idx));
     const m = scoreData.seq[idx - 1];
