@@ -3,3 +3,4 @@ marks.json
 nohup.out
 *.log
 .DS_Store
+check/
