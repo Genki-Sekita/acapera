@@ -1,7 +1,7 @@
 // AcaPera ひとり練習 (静的版) 用 Service Worker
 // 音源はキャッシュ優先で、一度取得したら電波がなくても再生できるようにする。
 // <audio> は Range リクエストを送るので、キャッシュした全体から該当範囲を切り出して 206 で返す。
-const CACHE = 'acapera-v7';
+const CACHE = 'acapera-v8';
 const SHELL = ['./', 'index.html', 'files.json'];
 
 self.addEventListener('install', e => {
@@ -54,7 +54,8 @@ self.addEventListener('fetch', e => {
   e.respondWith((async () => {
     try {
       // 楽譜画像なども更新がすぐ届くように、ブラウザのキャッシュは確認付きで使う
-      const res = req.mode === 'navigate' ? await fetch(req) : await fetch(url.href, { cache: 'no-cache' });
+      let res = await fetch(url.href, { cache: 'no-cache' });
+      if (req.mode === 'navigate' && res.redirected) res = await fetch(req);
       if (res.ok) { const c = await caches.open(CACHE); c.put(req, res.clone()).catch(() => {}); }
       return res;
     } catch { return (await caches.match(req)) || (await caches.match('index.html')); }
