@@ -278,6 +278,11 @@
     try { saved = localStorage.getItem('acapera.file.' + song); } catch {}
     const keys = songs[song].map(f => fileKey(song, f));
     if (keys.includes(saved)) return saved;
+    // ファイル名が変わった場合 (例: 旧 mp3 → 1st.m4a) も同じパートを引き継ぐ
+    if (saved) {
+      const hit = keys.find(x => partName(x) === partName(saved));
+      if (hit) { setPart(song, hit); return hit; }
+    }
     // 例: フル版で 1st を選んでいれば、本番用カット版も 1st にする (旧名「気まぐれロマンティック」の記憶も引き継ぐ)
     const base = s => s.replace(/[（(][^）)]*[）)]$/, '');
     try {
