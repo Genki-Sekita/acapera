@@ -557,15 +557,17 @@
 
   // ====== ひとりで練習 (ローカル再生) ======
   // <audio> 要素を使う: 音程を保ったまま速度を変えられ、メモリも食わない
-  // 旧曲名「気まぐれロマンティック」の記憶をフル版に引き継ぐ
+  // 旧曲名 (「気まぐれロマンティック」「ハナミズキ」) の記憶をフル版に引き継ぐ
   try {
-    for (const k of ['acapera.marks.', 'acapera.scoreOff.']) {
-      const v = localStorage.getItem(k + '気まぐれロマンティック');
-      if (v != null && localStorage.getItem(k + '気まぐれロマンティック（フル版）') == null) localStorage.setItem(k + '気まぐれロマンティック（フル版）', v);
+    for (const old of ['気まぐれロマンティック', 'ハナミズキ']) {
+      const full = old + '（フル版）';
+      for (const k of ['acapera.marks.', 'acapera.scoreOff.']) {
+        const v = localStorage.getItem(k + old);
+        if (v != null && localStorage.getItem(k + full) == null) localStorage.setItem(k + full, v);
+      }
+      if (localStorage.getItem('acapera.soloSong') === old) localStorage.setItem('acapera.soloSong', full);
     }
-    if (localStorage.getItem('acapera.soloSong') === '気まぐれロマンティック') localStorage.setItem('acapera.soloSong', '気まぐれロマンティック（フル版）');
   } catch {}
-
   let soloSong = null;
   try { soloSong = localStorage.getItem('acapera.soloSong'); } catch {}
   let soloInfo = null;                       // 再生中なら { key }
