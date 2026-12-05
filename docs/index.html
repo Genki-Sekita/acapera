@@ -64,6 +64,7 @@
   .strip .missing { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #666; background: #f3f3f3; font-size: 14px; text-align: center; padding: 12px; }
   .strip .lbl { position: absolute; right: 4px; top: 2px; font-size: 11px; color: #fff; background: rgba(0,0,0,0.45); padding: 1px 6px; border-radius: 8px; pointer-events: none; }
   .strip.next { opacity: 0.92; }
+  .scoreMine { position: absolute; left: 0; right: 0; background: rgba(61,214,255,0.13); border-left: 4px solid rgba(61,170,255,0.75); pointer-events: none; }
   .scoreSkip { position: absolute; top: 0; bottom: 0; background: rgba(60,60,60,0.55); color: #fff; font-size: 12px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
   .scoreHL { position: absolute; top: 0; bottom: 0; background: rgba(255,138,61,0.22); border: 2px solid rgba(255,138,61,0.9); border-radius: 4px; pointer-events: none; box-sizing: border-box; }
   .scoreHead { position: absolute; top: 0; bottom: 0; width: 2px; background: #ff3b30; pointer-events: none; }
@@ -719,8 +720,9 @@
     const hl = document.createElement('div'); hl.className = 'scoreHL';
     const head = document.createElement('div'); head.className = 'scoreHead';
     const skips = document.createElement('div');
-    div.append(img, miss, skips, lbl, hl, head);
-    const st = { div, img, miss, lbl, hl, head, skips, si: -1 };
+    const mine = document.createElement('div'); mine.className = 'scoreMine';
+    div.append(img, mine, miss, skips, lbl, hl, head);
+    const st = { div, img, miss, lbl, hl, head, skips, mine, si: -1, part: null };
     // 小節をタップ → そこから再生
     div.addEventListener('click', ev => {
       if (st.si < 0 || !scoreData) return;
@@ -736,10 +738,29 @@
   }
   // 段の切り出し範囲 (ページ高さ比)。上に小節番号、下にドラムの符尾が入るよう少し広げる
   const cropOf = sy => ({ top: Math.max(0, sy.y0 - 0.03), bottom: Math.min(1, sy.y1 + 0.022) });
+  // 自分のパートの五線 (score.json の staffParts でパート名 -> 上から何番目) を控えめに色付け
+  function myStaff() {
+    const f = soloFile(); if (!f || !scoreData || !scoreData.staffParts) return -1;
+    const i = scoreData.staffParts[partName(f)];
+    return i == null ? -1 : i;
+  }
+  function placeMine(st) {
+    const k = st.part;
+    if (st.si < 0 || k < 0 || !scoreData.sys[st.si]) { st.mine.style.display = 'none'; return; }
+    const { pg, sy } = scoreData.sys[st.si];
+    const sv = sy.staves && sy.staves[k];
+    if (!pg.file || !sv) { st.mine.style.display = 'none'; return; }
+    const c = cropOf(sy), h = c.bottom - c.top;
+    const top = sv[0] - 0.011, bottom = sv[1] + 0.024;   // 五線の少し上 〜 歌詞の下まで
+    st.mine.style.display = '';
+    st.mine.style.top = ((top - c.top) / h * 100) + '%';
+    st.mine.style.height = ((bottom - top) / h * 100) + '%';
+  }
   function setStrip(st, si, label) {
     st.lbl.textContent = label;
-    if (st.si === si) return;
-    st.si = si;
+    const part = myStaff();
+    if (st.si === si) { if (st.part !== part) { st.part = part; placeMine(st); } return; }
+    st.si = si; st.part = part;
     if (si < 0 || si >= scoreData.sys.length) { st.div.style.display = 'none'; return; }
     st.div.style.display = '';
     const { pg, sy } = scoreData.sys[si];
@@ -755,6 +776,7 @@
       st.miss.textContent = `${sy.from}〜${sy.to}小節（${pg.note || 'このページの楽譜はありません'}）`;
     }
     st.hl.style.display = 'none'; st.head.style.display = 'none';
+    placeMine(st);
     // カット版で演奏しない小節は灰色で隠す
     st.skips.innerHTML = '';
     for (let k = 0; k < sy.x.length - 1; k++) {
