@@ -59,7 +59,16 @@
   #scoreView { margin-top:8px; overflow-x: auto; overflow-y: hidden; background: #fff; border-radius: 10px; -webkit-overflow-scrolling: touch; }
   #scorePages { width: 100%; }
   #flowView { margin-top:8px; background: #fff; border-radius: 10px; overflow: hidden; touch-action: pan-y; }
-  #flowCanvas { display: block; width: 100%; }
+  #flowCanvas { display: block; width: 100%; touch-action: pan-y; }
+  #flowFull { position: fixed; inset: 0; z-index: 50; background: #fff; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #flowFull.hidden { display: none; }
+  #flowFullBar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: #1a1d24; }
+  #flowFullBar button { padding: 6px 12px; font-size: 15px; }
+  #flowFullBar .muted { font-size: 12px; white-space: nowrap; overflow: hidden; }
+  #flowFullBody { flex: 1; position: relative; overflow: hidden; display: flex; align-items: center; }
+  #flowFullBody #flowCanvas { touch-action: none; }
+  #ffRotate { display: none; position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; color: #555; font-size: 14px; pointer-events: none; }
+  @media (orientation: portrait) { #flowFull #ffRotate { display: block; } }
   .strip { position: relative; width: 100%; overflow: hidden; background: #fff; }
   .strip + .strip { border-top: 3px dashed #bbb; }
   .strip img { position: absolute; left: 0; top: 0; width: 100%; height: auto; display: block; }
@@ -195,6 +204,7 @@
     </div>
     <div id="scoreView"><div id="scorePages"></div></div>
     <div id="flowView" class="hidden"><canvas id="flowCanvas"></canvas></div>
+    <button id="flowFullBtn" class="hidden" style="width:100%;margin-top:8px">⛶ 全画面で見る（スマホを横向きに）</button>
     <div class="row" style="margin-top:6px;justify-content:space-between;align-items:center">
       <span class="muted" id="scorePos">—</span>
       <span class="row" style="gap:4px"><span class="muted">ずれ調整</span><button id="scoreOffMinus" class="chip">−0.1秒</button><span id="scoreOffVal" class="muted">0.0</span><button id="scoreOffPlus" class="chip">+0.1秒</button></span>
@@ -218,6 +228,19 @@
   </details>
 </div>
 
+<div id="flowFull" class="hidden">
+  <div id="flowFullBar">
+    <button id="ffClose">✕</button>
+    <button id="ffBack">⏪5</button>
+    <button id="ffPlay" class="primary">▶</button>
+    <button id="ffFwd">5⏩</button>
+    <span id="ffPos" class="muted"></span>
+    <span style="flex:1"></span>
+    <button id="ffZoomOut">−</button><button id="ffZoomIn">＋</button>
+  </div>
+  <div id="flowFullBody"></div>
+  <div id="ffRotate">📱↻ スマホを横向きにすると大きく見えます</div>
+</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 (() => {
@@ -291,7 +314,7 @@
   for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks',
     'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
     'soloCard','soloState','soloTitle','soloSongRow','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
-    'members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint']) el[id] = $(id);
+    'members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffZoomOut','ffZoomIn']) el[id] = $(id);
 
   const isLeader = () => myId !== null && myId === leaderId;
   const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -816,6 +839,7 @@
     for (const b of el.scoreModes.querySelectorAll('button')) b.classList.toggle('selected', b.dataset.mode === scoreMode);
     el.scoreView.classList.toggle('hidden', scoreMode !== 'rows');
     el.flowView.classList.toggle('hidden', scoreMode !== 'flow');
+    el.flowFullBtn.classList.toggle('hidden', scoreMode !== 'flow');
     el.scoreHint.textContent = scoreMode === 'flow'
       ? '再生に合わせて楽譜が左へ流れます。赤い線がいまの位置です。指で左右にずらして先を見られます。小節をタップするとそこから再生します。'
       : '上がいま歌っている段、下が次の段です。小節をタップするとそこから再生します。';
@@ -887,9 +911,10 @@
   function drawFlow(fi) {
     const d = scoreData, F = d && d.flow; if (!F) return;
     const cv = el.flowCanvas, dpr = window.devicePixelRatio || 1;
-    const cssW = el.flowView.clientWidth; if (!cssW) return;
-    // 倍率1 で帯の高さが約 260px (画面幅が狭いときは少し低く)
-    const base = Math.min(260, cssW * 0.75) / F.height;
+    const box = flowFullOn ? el.flowFullBody : el.flowView;
+    const cssW = box.clientWidth; if (!cssW) return;
+    // 倍率1 で帯の高さ: 通常は約 260px、全画面では画面の高さいっぱい
+    const base = (flowFullOn ? box.clientHeight : Math.min(260, cssW * 0.75)) / F.height;
     const z = base * scoreZoom;               // ページ px -> CSS px
     const cssH = Math.round(F.height * z);
     if (cv.width !== Math.round(cssW * dpr) || cv.height !== Math.round(cssH * dpr)) {
@@ -962,6 +987,40 @@
     flowState = { left, z, clefW };
   }
   let flowState = null;
+  // ====== 全画面 (横向き) ======
+  let flowFullOn = false, flowZoomSaved = 1;
+  async function openFlowFull() {
+    flowFullOn = true;
+    flowZoomSaved = scoreZoom; scoreZoom = 1;
+    el.flowFull.classList.remove('hidden');
+    el.flowFullBody.appendChild(el.flowCanvas);
+    document.body.style.overflow = 'hidden';
+    // Android などは本当の全画面＋横向き固定。iPhone は非対応なので画面いっぱいの表示だけ
+    try { if (el.flowFull.requestFullscreen) await el.flowFull.requestFullscreen({ navigationUI: 'hide' }); } catch {}
+    try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch {}
+    renderFF();
+  }
+  function closeFlowFull() {
+    if (!flowFullOn) return;
+    flowFullOn = false;
+    scoreZoom = flowZoomSaved;
+    el.flowView.appendChild(el.flowCanvas);
+    el.flowCanvas.style.height = '';
+    el.flowFull.classList.add('hidden');
+    document.body.style.overflow = '';
+    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch {}
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch {}
+    applyScoreZoom();
+  }
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && flowFullOn) closeFlowFull(); });
+  function renderFF() { el.ffPlay.textContent = soloInfo ? '⏸' : '▶'; }
+  el.flowFullBtn.onclick = openFlowFull;
+  el.ffClose.onclick = closeFlowFull;
+  el.ffPlay.onclick = () => { (soloInfo ? el.soloPauseBtn : el.soloPlayBtn).click(); setTimeout(renderFF, 50); };
+  el.ffBack.onclick = () => el.soloBack5.click();
+  el.ffFwd.onclick = () => el.soloFwd5.click();
+  el.ffZoomIn.onclick = () => { scoreZoom = Math.min(2.5, Math.round((scoreZoom + 0.25) * 4) / 4); };
+  el.ffZoomOut.onclick = () => { scoreZoom = Math.max(0.5, Math.round((scoreZoom - 0.25) * 4) / 4); };
   // 指で左右にずらす / タップでその小節から再生
   (() => {
     let sx = 0, startDrag = 0, moved = false, active = false;
@@ -1002,6 +1061,7 @@
       const beat = Math.floor(Math.max(0, Math.min(0.999, fi - idx)) * (scoreData.beats || 4)) + 1;
       const m = scoreData.seq[idx - 1];
       el.scorePos.textContent = `${m}小節目 ${beat}拍` + (scoreData.sequence ? `（${idx}/${scoreData.seq.length}小節め）` : ` / 全${scoreData.measures}小節`);
+      if (flowFullOn) { el.ffPos.textContent = `${m}小節 ${beat}拍`; const want = soloInfo ? '⏸' : '▶'; if (el.ffPlay.textContent !== want) el.ffPlay.textContent = want; }
       return;
     }
     const idx = Math.max(1, Math.min(scoreData.seq.length, Math.floor(fi)));
