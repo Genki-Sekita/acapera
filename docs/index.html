@@ -132,6 +132,9 @@
   .scoreBar .zoom button { padding: 6px 11px; font-size: 16px; background: transparent; }
   @media (max-width: 400px) { .scoreBar .zoom span { display: none; } }
   .scoreBar .zoom span { font-size: 12px; color: var(--muted); min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+  #lyricsModal { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; }
+  #lyricsModal .lyBox { background: var(--card); width: 100%; max-width: 760px; max-height: 92vh; border-radius: 16px 16px 0 0; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
+  #lyricsText { flex: 1; min-height: 50vh; width: 100%; background: #0f1115; color: var(--text); border: 1px solid #2c3240; border-radius: 10px; padding: 10px; font-size: 16px; line-height: 1.7; font-family: inherit; }
   .fullBtn { margin-left: auto; padding: 8px 10px; font-size: 13px; background: var(--accent2); color: #111; }
   .scorePos { margin-top: 6px; font-variant-numeric: tabular-nums; }
   .marksRow { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
@@ -251,6 +254,7 @@
   </div>
   <div class="marksRow">
     <button id="soloMark" class="markBtn">📍 ここを記憶</button>
+    <button id="lyricsBtn" class="hidden markBtn">✎ 歌詞</button>
     <div id="soloMarks" class="marks"></div>
   </div>
   <div id="soloLock" class="lock hidden">リーダーが再生中のため、ひとり練習は止まっています。</div>
@@ -295,6 +299,14 @@
   </details>
 </div>
 
+<div id="lyricsModal" class="hidden">
+  <div class="lyBox">
+    <div class="row" style="justify-content:space-between"><strong id="lyricsTitle">歌詞</strong><button id="lyricsClose" class="ghost">閉じる</button></div>
+    <div class="hint" style="margin-top:4px">1行が1小節です。「:」のあとに、ひらがなを1音ずつスペースで区切って入れてください（例: そ ら を）。歌詞のない音は「_」で飛ばせます。<br>歌詞はこのスマホの中にだけ保存され、ほかの人やネットには送られません。</div>
+    <textarea id="lyricsText" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+    <button id="lyricsSave" class="primary" style="width:100%">保存して楽譜に表示</button>
+  </div>
+</div>
 <div id="flowFull" class="hidden">
   <div id="flowFullBar">
     <button id="ffClose">✕</button>
@@ -387,7 +399,7 @@
   const el = {};
   for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks',
     'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
-    'soloCard','soloState','soloTitle','soloSongRow','soloPartRow','rateBtn','ratePop','rateClose','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
+    'lyricsBtn','lyricsModal','lyricsText','lyricsSave','lyricsClose','lyricsTitle','soloCard','soloState','soloTitle','soloSongRow','soloPartRow','rateBtn','ratePop','rateClose','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
     'members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffRateBtn','ffMarkBtn','ffZoomBtn','ffPanel','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
 
   const isLeader = () => myId !== null && myId === leaderId;
@@ -831,9 +843,82 @@
       d.imgs = {};
       for (const pg of d.pages) if (pg.file) { const im = new Image(); im.src = d.base + pg.file; d.imgs[pg.file] = im; }
       buildFlow(d);
+      d.src = {};
+      d.song = song;
+      applyLyrics(d);
     }
     scores.set(song, d);
     return d;
+  }
+  // ====== 歌詞 (各自のスマホにだけ保存する。公開ファイルには入れない) ======
+  const lyricBase = song => song.replace(/[（(][^）)]*[）)]$/, '');
+  const lyricKey = song => 'acapera.lyrics.' + lyricBase(song);
+  function lyricsFor(song) { try { return JSON.parse(localStorage.getItem(lyricKey(song)) || '{}'); } catch { return {}; } }
+  function slotsByMeasure(d) {
+    const by = {};
+    for (const pg of d.pages) for (const [m, x, y] of (pg.lyricSlots || [])) (by[m] ||= []).push({ pg, x, y });
+    for (const k in by) by[k].sort((a, b) => a.x - b.x);
+    return by;
+  }
+  const hasLyricSlots = d => !!(d && d.pages.some(pg => pg.lyricSlots && pg.lyricSlots.length));
+  async function applyLyrics(d) {
+    if (!hasLyricSlots(d)) return;
+    const gen = d.lyricGen = (d.lyricGen || 0) + 1;
+    const L = lyricsFor(d.song), by = slotsByMeasure(d), perPage = new Map();
+    for (const [m, line] of Object.entries(L)) {
+      const toks = String(line).trim().split(/\s+/).filter(Boolean), sl = by[m] || [];
+      toks.forEach((t, i) => {
+        if (i >= sl.length || t === '_' || t === '＿') return;
+        const st = sl[i]; if (!perPage.has(st.pg.file)) perPage.set(st.pg.file, []);
+        perPage.get(st.pg.file).push([t, st.x, st.y]);
+      });
+    }
+    for (const pg of d.pages) {
+      if (!pg.file) continue;
+      const orig = d.base + pg.file, items = perPage.get(pg.file);
+      if (d.src[pg.file] && d.src[pg.file].startsWith('blob:')) URL.revokeObjectURL(d.src[pg.file]);
+      if (!items) {
+        d.src[pg.file] = orig;
+        if (d.imgs[pg.file].src.startsWith('blob:')) { const im = new Image(); im.src = orig; d.imgs[pg.file] = im; }
+        continue;
+      }
+      const base = new Image(); base.src = orig;
+      try { await base.decode(); } catch { continue; }
+      if (gen !== d.lyricGen) return;
+      const cv = document.createElement('canvas'); cv.width = pg.w; cv.height = pg.h;
+      const g = cv.getContext('2d');
+      g.drawImage(base, 0, 0, pg.w, pg.h);
+      g.font = '600 15px "Hiragino Sans", "Noto Sans JP", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top'; g.fillStyle = '#000';
+      for (const [t, x, y] of items) g.fillText(t, x, y);
+      const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.85));
+      if (gen !== d.lyricGen) return;
+      const url = URL.createObjectURL(blob);
+      const im = new Image(); im.src = url;
+      try { await im.decode(); } catch {}
+      d.imgs[pg.file] = im; d.src[pg.file] = url;
+    }
+    if (scoreData === d) { for (const st of strips) st.si = -99; renderScore(true); }
+  }
+  // 歌詞の入力画面
+  function openLyrics() {
+    const d = scoreData; if (!hasLyricSlots(d)) return;
+    const by = slotsByMeasure(d), L = lyricsFor(d.song);
+    const lines = Object.keys(by).map(Number).sort((a, b) => a - b).map(m => `${m}（${by[m].length}音）: ${L[m] || ''}`.trimEnd());
+    el.lyricsText.value = lines.join('\n');
+    el.lyricsTitle.textContent = `歌詞（${lyricBase(d.song)}・リード）`;
+    el.lyricsModal.classList.remove('hidden');
+  }
+  function saveLyrics() {
+    const d = scoreData; if (!d) return;
+    const L = {};
+    for (const line of el.lyricsText.value.split('\n')) {
+      const m = /^\s*(\d+)[^:：]*[:：](.*)$/.exec(line);
+      if (m && m[2].trim()) L[m[1]] = m[2].trim();
+    }
+    try { localStorage.setItem(lyricKey(d.song), JSON.stringify(L)); } catch {}
+    el.lyricsModal.classList.add('hidden');
+    // 同じ曲の別の版 (フル版・カット版) にも反映
+    for (const [name, sd] of scores) if (sd && lyricBase(name) === lyricBase(d.song)) applyLyrics(sd);
   }
   const sysIndexOf = m => scoreData.sys.findIndex(({ sy }) => m >= sy.from && m <= sy.to);
   function makeStrip(cls) {
@@ -893,7 +978,7 @@
     st.div.style.aspectRatio = `${pg.w} / ${Math.round(pg.h * (c.bottom - c.top))}`;
     if (pg.file) {
       st.img.style.display = ''; st.miss.style.display = 'none';
-      st.img.src = scoreData.base + pg.file;
+      st.img.src = (scoreData.src && scoreData.src[pg.file]) || scoreData.base + pg.file;
       // 画像の高さに対する割合でずらす
       st.img.style.transform = `translateY(${-c.top * 100}%)`;
     } else {
@@ -912,9 +997,12 @@
       st.skips.appendChild(sk);
     }
   }
-  async function renderScore() {
+  async function renderScore(force) {
     const song = soloSong;
-    if (scoreSong === song) return;
+    if (scoreSong === song) {
+      if (force && scoreData) { el.lyricsBtn.classList.toggle('hidden', !hasLyricSlots(scoreData)); applyScoreMode(); }
+      return;
+    }
     scoreSong = song; scoreData = null; el.scorePages.innerHTML = ''; strips = [];
     el.scoreBox.classList.add('hidden');
     if (!song) return;
@@ -925,6 +1013,7 @@
     strips = [makeStrip('cur'), makeStrip('next')];
     for (const st of strips) el.scorePages.appendChild(st.div);
     el.scoreOffVal.textContent = scoreOffset().toFixed(1);
+    el.lyricsBtn.classList.toggle('hidden', !hasLyricSlots(d));
     applyScoreMode();
   }
   // 表示モード: flow = 1段を横に流す / rows = いまの段＋次の段
@@ -1130,6 +1219,9 @@
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && flowFullOn) closeFlowFull(); });
   function renderFF() { el.ffPlay.textContent = soloInfo ? '⏸' : '▶'; }
   el.flowFullBtn.onclick = openFlowFull;
+  el.lyricsBtn.onclick = openLyrics;
+  el.lyricsClose.onclick = () => el.lyricsModal.classList.add('hidden');
+  el.lyricsSave.onclick = saveLyrics;
   el.ffClose.onclick = closeFlowFull;
   el.ffPlay.onclick = () => { (soloInfo ? el.soloPauseBtn : el.soloPlayBtn).click(); setTimeout(renderFF, 50); };
   el.ffBack.onclick = () => el.soloBack5.click();
