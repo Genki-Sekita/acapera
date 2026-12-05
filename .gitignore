@@ -1,0 +1,5 @@
+node_modules/
+marks.json
+nohup.out
+*.log
+.DS_Store

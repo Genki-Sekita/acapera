@@ -1,0 +1,854 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>AcaPera 同期再生</title>
+<!--STATIC_FLAG-->
+<style>
+  :root {
+    --bg: #0f1115; --card: #1a1d24; --card2: #242935; --text: #eef0f4; --muted: #8b93a3;
+    --accent: #ff8a3d; --accent2: #3dd6ff; --ok: #4cd964; --warn: #ffcc00; --bad: #ff5a5a;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; padding: 12px; padding-bottom: 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 2px 10px; }
+  header .title { font-size: 18px; font-weight: 700; }
+  header .sub { font-size: 12px; color: var(--muted); }
+  .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--card2); color: var(--muted); white-space: nowrap; }
+  .badge.leader { background: var(--accent); color: #111; font-weight: 700; }
+  .card { background: var(--card); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+  .card.active { outline: 2px solid var(--accent); }
+  .card.dim { opacity: .55; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .card h2 .num { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: var(--card2); color: var(--accent2); font-size: 13px; align-items: center; justify-content: center; margin-right: 6px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 8px; line-height: 1.5; }
+  button { border: 0; border-radius: 12px; padding: 12px 16px; font-size: 16px; font-weight: 600; color: #fff; background: var(--card2); cursor: pointer; }
+  button:disabled { opacity: .35; cursor: default; }
+  button.primary { background: var(--accent); color: #111; }
+  button.big { font-size: 22px; padding: 20px; width: 100%; }
+  button.ghost { background: transparent; color: var(--accent2); padding: 6px 8px; font-size: 13px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { padding: 10px 14px; font-size: 15px; border-radius: 999px; border: 2px solid transparent; position: relative; }
+  .chip.selected { background: var(--accent); color: #111; }
+  .chip.song.selected { background: var(--accent2); color: #111; }
+  .chip .who { display: block; font-size: 10px; font-weight: 400; opacity: .8; }
+  .chip .st { position: absolute; top: -4px; right: -2px; font-size: 10px; }
+  .songBlock { padding: 10px; background: var(--card2); border-radius: 12px; margin-bottom: 8px; }
+  .songBlock .name { font-weight: 700; font-size: 15px; margin-bottom: 8px; }
+  .songBlock .chip { background: #30364a; }
+  .songBlock .chip.selected { background: var(--accent); }
+  .transport { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  input[type=range] { width: 100%; height: 36px; accent-color: var(--accent); margin: 4px 0 0; }
+  input[type=range]:disabled { accent-color: var(--muted); }
+  .time { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); }
+  .now { font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .now .state { font-size: 13px; padding: 3px 8px; border-radius: 6px; background: var(--card2); color: var(--muted); font-weight: 600; }
+  .now .state.on { background: var(--ok); color: #111; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 5px; }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+  .members { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+  .member { display: flex; justify-content: space-between; padding: 6px 10px; background: var(--card2); border-radius: 8px; }
+  .tag { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: var(--accent); color: #111; margin-left: 6px; }
+  body.static #syncCard, body.static #leaderBtn, body.static #roleBadge, body.static #changeName, body.static #membersBox, body.static .syncOnly { display: none !important; }
+  body.static .staticOnly { display: block; }
+  .staticOnly { display: none; }
+  #gate { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; z-index: 10; }
+  #gate input { font-size: 18px; padding: 12px; border-radius: 10px; border: 1px solid #333; background: var(--card); color: #fff; width: 100%; max-width: 320px; text-align: center; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }
+  #qr { background: #fff; padding: 8px; border-radius: 8px; display: inline-block; margin-top: 8px; }
+  .hidden { display: none !important; }
+  .names { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 360px; }
+  .nameBtn { padding: 12px 16px; font-size: 17px; }
+  .nameBtn.selected { background: var(--accent2); color: #111; }
+  .lock { font-size: 13px; color: var(--warn); margin-top: 8px; }
+  .banner { background: var(--bad); color: #fff; font-weight: 700; padding: 14px; border-radius: 12px; text-align: center; margin-bottom: 10px; font-size: 16px; }
+  .notReady { font-size: 13px; color: var(--warn); margin-top: 6px; }
+  .rate { margin-top: 12px; padding: 10px; background: var(--card2); border-radius: 12px; }
+  .rate .chip { background: #30364a; padding: 8px 12px; font-size: 14px; }
+  .rate .chip.selected { background: var(--accent2); color: #111; }
+  .rate input[type=range] { accent-color: var(--accent2); }
+  .mark:disabled { opacity: .8; }
+  .mark { padding: 8px 10px 8px 12px; font-size: 14px; border-radius: 999px; background: var(--card2); display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+  .mark .x { color: var(--muted); font-size: 16px; padding: 0 2px; }
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <div style="font-size:40px">🎤</div>
+  <div style="font-size:20px;font-weight:700">AcaPera 同期再生</div>
+  <p class="muted">みんなのスマホで同じ音源を同じタイミングで再生します。<br>音量を上げてから「参加する」を押してください。</p>
+  <div class="muted">あなたは誰？</div>
+  <div class="names" id="names"></div>
+  <input id="nameInput" placeholder="その他（名前を入力）" maxlength="20">
+  <button class="primary big" id="joinBtn" style="max-width:320px" disabled>参加する</button>
+</div>
+
+<div id="audioBanner" class="banner hidden">🔇 音が止まっています。ここをタップして再開</div>
+<div id="tapBanner" class="banner hidden" style="background:var(--accent);color:#111">🔊 画面のどこかをタップすると音がオンになります</div>
+<header>
+  <div>
+    <div class="title">🎤 AcaPera</div>
+    <div class="sub"><span class="dot" id="connDot"></span><span id="connText">接続中…</span> <span id="syncText"></span></div>
+  </div>
+  <div class="row" style="gap:4px">
+    <span class="badge" id="roleBadge">メンバー</span>
+    <button class="ghost" id="testBtn">🔔 音テスト</button>
+    <button class="ghost" id="leaderBtn">リーダーになる</button>
+  </div>
+</header>
+
+<!-- ① パート設定 -->
+<div class="card">
+  <h2><span><span class="num">1</span>自分のパート</span><span class="muted"><span id="myNameLabel"></span> <button class="ghost" id="changeName" style="padding:2px 6px">名前を変える</button></span></h2>
+  <div id="partBlocks"></div>
+  <div class="hint">曲ごとに自分が歌うパートを選びます。一度選べばこのスマホに記憶されます。</div>
+</div>
+
+<!-- ② みんなで合わせる -->
+<div class="card" id="syncCard">
+  <h2><span><span class="num">2</span>みんなで合わせる</span><span class="muted" id="leaderName"></span></h2>
+  <div class="now"><span id="syncState" class="state">停止中</span><span id="syncTitle">—</span></div>
+  <div id="songRow" class="chips" style="margin-top:10px"></div>
+  <div class="rate" id="syncRateBox">
+    <div class="row" style="justify-content:space-between"><span class="muted">速度（音程はそのまま）</span><strong id="syncRateVal">1.00x</strong></div>
+    <div class="chips" id="syncRatePresets">
+      <button class="chip" data-rate="0.6">0.6x</button><button class="chip" data-rate="0.7">0.7x</button><button class="chip" data-rate="0.8">0.8x</button><button class="chip" data-rate="0.9">0.9x</button><button class="chip" data-rate="1">1.0x</button>
+    </div>
+    <div class="muted" id="syncRateNote" style="margin-top:6px"></div>
+  </div>
+  <input type="range" id="seek" min="0" max="1000" value="0" step="1">
+  <div class="time"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
+  <div class="row" style="margin-top:10px;justify-content:space-between">
+    <button id="syncMark" class="hidden">📍 ここを記憶</button>
+    <span class="muted" id="syncMarksHint">記憶した位置（リーダーがタップするとそこから再生）</span>
+  </div>
+  <div id="syncMarks" class="chips" style="margin-top:8px"></div>
+  <div id="leaderControls" class="hidden">
+    <div id="notReady" class="notReady hidden"></div>
+    <div class="transport">
+      <button class="primary big" id="playBtn">▶ 再生</button>
+      <button class="big" id="pauseBtn">⏸ 停止</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="back5">⏪ 5秒</button>
+      <button id="fwd5">5秒 ⏩</button>
+      <button id="restart">⏮ 頭から</button>
+    </div>
+  </div>
+  <div id="followerNote" class="hint">リーダーが再生すると、この曲の自分のパートが自動で鳴ります。画面はスリープさせないでください。</div>
+</div>
+
+<!-- ③ ひとりで練習 -->
+<div class="card" id="soloCard">
+  <h2><span><span class="num">3</span>ひとりで練習</span></h2>
+  <div class="now"><span id="soloState" class="state">停止中</span><span id="soloTitle">—</span></div>
+  <div id="soloSongRow" class="chips" style="margin-top:10px"></div>
+  <input type="range" id="soloSeek" min="0" max="1000" value="0" step="1">
+  <div class="time"><span id="soloCur">0:00</span><span id="soloDur">0:00</span></div>
+  <div class="transport">
+    <button class="primary big" id="soloPlayBtn">▶ 再生</button>
+    <button class="big" id="soloPauseBtn">⏸ 停止</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button id="soloBack5">⏪ 5秒</button>
+    <button id="soloFwd5">5秒 ⏩</button>
+    <button id="soloRestart">⏮ 頭から</button>
+  </div>
+  <div class="rate">
+    <div class="row" style="justify-content:space-between"><span class="muted">速度（音程はそのまま）</span><strong id="rateVal">1.00x</strong></div>
+    <input type="range" id="rateSlider" min="50" max="150" value="100" step="5">
+    <div class="chips" id="ratePresets">
+      <button class="chip" data-rate="0.6">0.6x</button><button class="chip" data-rate="0.7">0.7x</button><button class="chip" data-rate="0.8">0.8x</button><button class="chip" data-rate="0.9">0.9x</button><button class="chip" data-rate="1">1.0x</button><button class="chip" data-rate="1.2">1.2x</button>
+    </div>
+  </div>
+  <div class="row" style="margin-top:10px;justify-content:space-between">
+    <button id="soloMark">📍 ここを記憶</button>
+    <span class="muted">記憶した位置をタップで移動</span>
+  </div>
+  <div id="soloMarks" class="chips" style="margin-top:8px"></div>
+  <div id="soloLock" class="lock hidden">リーダーが再生中のため、ひとり練習は止まっています。</div>
+  <div class="hint syncOnly">自分だけに聞こえます。リーダーが再生を始めると自動で止まり、みんなの再生に切り替わります。</div>
+  <div class="hint staticOnly">このページはサーバーなしで動きます。一度再生した音源はスマホに保存され、電波がなくても使えます。「みんなで合わせる」は練習当日のURLで。</div>
+</div>
+
+<div class="card">
+  <details id="membersBox">
+    <summary>参加者 <span id="memberCount"></span></summary>
+    <div class="members" id="members" style="margin-top:8px"></div>
+  </details>
+  <details>
+    <summary>このURLを共有（QRコード）</summary>
+    <div class="muted" id="urlText" style="margin-top:8px;word-break:break-all"></div>
+    <div id="qr"></div>
+  </details>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+(() => {
+  // ====== 状態 ======
+  // サーバーなし (GitHub Pages 等の静的ホスティング) では「ひとりで練習」だけ動かす
+  const STATIC = window.ACAPERA_STATIC === true;
+  const audioUrl = key => 'audio/' + key.split('/').map(encodeURIComponent).join('/');
+  let ws, myId = null, leaderId = null, songs = {}, sharedMarks = {};
+  let state = { status: 'idle', song: null, position: 0, startAt: 0 };
+  let members = [];
+  let ctx = null;
+  const buffers = new Map();      // key -> AudioBuffer
+  const loading = new Map();      // key -> Promise
+  let myName = '';
+
+  // 曲ごとのパート (このスマホに記憶)。key は "曲/ファイル名"
+  const fileKey = (song, f) => song + '/' + f;
+  const songOf = key => key.slice(0, key.indexOf('/'));
+  function partFor(song) {
+    if (!song || !songs[song]) return null;
+    let saved = null;
+    try { saved = localStorage.getItem('acapera.file.' + song); } catch {}
+    const keys = songs[song].map(f => fileKey(song, f));
+    return keys.includes(saved) ? saved : null;
+  }
+  function setPart(song, key) {
+    try { localStorage.setItem('acapera.file.' + song, key); } catch {}
+  }
+  const syncFile = () => partFor(state.song);
+
+  // ====== 時刻同期 ======
+  let offset = 0, bestRtt = Infinity, samples = [];
+  const localNow = () => performance.now();
+  const serverNow = () => localNow() + offset;
+  function sendPing() { send({ type: 'ping', t0: localNow() }); }
+  function onPong(msg) {
+    const t1 = localNow();
+    samples.push({ rtt: t1 - msg.t0, off: msg.serverTime - (msg.t0 + t1) / 2 });
+    if (samples.length > 20) samples.shift();
+    const sorted = [...samples].sort((a, b) => a.rtt - b.rtt).slice(0, Math.max(1, Math.floor(samples.length / 3)));
+    const newOffset = sorted.reduce((s, x) => s + x.off, 0) / sorted.length;
+    bestRtt = sorted[0].rtt;
+    const changed = Math.abs(newOffset - offset) > 2;
+    offset = newOffset;
+    el.syncText.textContent = `同期 ±${Math.ceil(bestRtt / 2)}ms`;
+    sendStatus();
+    if (changed && state.status === 'playing') resync();
+  }
+  function syncBurst(n = 8, gap = 120) {
+    let i = 0;
+    const t = setInterval(() => { sendPing(); if (++i >= n) clearInterval(t); }, gap);
+  }
+
+  // ====== DOM ======
+  const $ = id => document.getElementById(id);
+  const el = {};
+  for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks',
+    'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
+    'soloCard','soloState','soloTitle','soloSongRow','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
+    'members','memberCount','urlText','qr']) el[id] = $(id);
+
+  const isLeader = () => myId !== null && myId === leaderId;
+  const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  function partName(key) {
+    const i = key.indexOf('/');
+    const song = key.slice(0, i), file = key.slice(i + 1);
+    let n = file.replace(/\.[^.]+$/, '').replace(/【[^】]*】/g, '').replace(/-[a-z0-9]{6}$/, '');
+    if (n.startsWith(song)) n = n.slice(song.length);
+    n = n.replace(/^[（(][^）)]*[）)]/, '').replace(/^[-_ 　]+/, '').replace(/パート練習$/, '').trim();
+    return n || file;
+  }
+
+  // ====== WebSocket ======
+  function connect() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws`);
+    ws.onopen = () => { el.connDot.className = 'dot ok'; el.connText.textContent = '接続OK'; samples = []; bestRtt = Infinity; syncBurst(); sendStatus(); };
+    ws.onclose = () => { el.connDot.className = 'dot bad'; el.connText.textContent = '再接続中…'; setTimeout(connect, 1500); };
+    ws.onmessage = ev => {
+      const msg = JSON.parse(ev.data);
+      switch (msg.type) {
+        case 'marks': sharedMarks = msg.marks || {}; renderSyncMarks(); break;
+        case 'hello': myId = msg.id; leaderId = msg.leaderId; songs = msg.songs; sharedMarks = msg.marks || {}; if (!soloSong) soloSong = msg.state.song; applyState(msg.state); renderAll(); break;
+        case 'pong': onPong(msg); break;
+        case 'roster': members = msg.members; leaderId = msg.leaderId; renderAll(); break;
+        case 'state': if (msg.songs) songs = msg.songs; applyState(msg.state); break;
+      }
+    };
+  }
+  const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+  function sendStatus() {
+    const f = syncFile();
+    send({ type: 'status', rtt: isFinite(bestRtt) ? bestRtt : null, ready: !!(f && hasBuffer(f, syncRate())), name: myName, file: f });
+  }
+
+  // ====== 音源の読み込み ======
+  function load(key) {
+    if (buffers.has(key)) return Promise.resolve(buffers.get(key));
+    if (loading.has(key)) return loading.get(key);
+    const p = fetch(audioUrl(key))
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(ab => ctx.decodeAudioData(ab))
+      .then(buf => { buffers.set(key, buf); loading.delete(key); renderParts(); sendStatus(); return buf; })
+      .catch(e => { loading.delete(key); console.error(e); renderParts(); throw e; });
+    loading.set(key, p);
+    renderParts();
+    return p;
+  }
+  // 自分のパートだけ読み込む (全パートをデコードするとスマホのメモリが足りなくなる)
+  const neededKeys = () => new Set(Object.keys(songs).map(partFor).filter(Boolean));
+  function preloadAll() {
+    if (!ctx || STATIC) return;
+    const need = neededKeys();
+    for (const k of [...buffers.keys()]) {
+      if (!need.has(k) && !(playingInfo && playingInfo.key === k) && true) buffers.delete(k);
+    }
+    const order = [...new Set([syncFile(), ...need].filter(Boolean))];
+    order.reduce((p, k) => p.then(() => load(k).catch(() => {})), Promise.resolve())
+      .then(() => { const f = syncFile(); if (f && syncRate() !== 1) getBuffer(f, syncRate()).catch(() => {}); });
+  }
+
+  // ====== 音程を保った速度変換 (WSOLA) ======
+  // 速度 rate (<1 で遅く) に合わせて、音程を変えずに長さを変えたモノラル音源を作る。Worker で処理。
+  const WSOLA_SRC = `
+    self.onmessage = e => {
+      const { id, x, rate } = e.data;
+      const N = 2048, Ha = 1024, D = 512;              // フレーム長 / 出力ホップ / 探索範囲
+      const win = new Float32Array(N);
+      for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N);
+      const inLen = x.length;
+      const outLen = Math.floor(inLen / rate);
+      const y = new Float32Array(outLen + N);
+      let prev = 0;                                     // 前フレームの入力位置
+      let k = 0;
+      for (let out = 0; out < outLen; out += Ha, k++) {
+        const nominal = Math.round(out * rate);
+        let best = 0;
+        if (k > 0) {
+          // 前フレームの自然な続き x[prev+Ha ..] と最も似た位置を nominal±D から探す (粗→精)
+          const natural = prev + Ha;
+          const score = d => {
+            const p = nominal + d;
+            if (p < 0 || p + Ha > inLen || natural + Ha > inLen) return -Infinity;
+            let c = 0;
+            for (let i = 0; i < Ha; i += 2) c += x[p + i] * x[natural + i];
+            return c;
+          };
+          let bs = -Infinity;
+          for (let d = -D; d <= D; d += 8) { const sc = score(d); if (sc > bs) { bs = sc; best = d; } }
+          const c0 = best;
+          for (let d = c0 - 7; d <= c0 + 7; d++) { const sc = score(d); if (sc > bs) { bs = sc; best = d; } }
+        }
+        let p = nominal + best;
+        if (p < 0) p = 0;
+        if (p + N > inLen) p = Math.max(0, inLen - N);
+        for (let i = 0; i < N && out + i < y.length; i++) y[out + i] += x[p + i] * win[i];
+        prev = p;
+      }
+      const res = y.subarray(0, outLen);
+      self.postMessage({ id, y: res }, [res.buffer]);
+    };`;
+  let wsolaWorker = null, wsolaId = 0; const wsolaJobs = new Map();
+  function timeStretch(x, rate) {
+    if (!wsolaWorker) {
+      wsolaWorker = new Worker(URL.createObjectURL(new Blob([WSOLA_SRC], { type: 'application/javascript' })));
+      wsolaWorker.onmessage = e => { const j = wsolaJobs.get(e.data.id); if (j) { wsolaJobs.delete(e.data.id); j(e.data.y); } };
+    }
+    return new Promise(res => { const id = ++wsolaId; wsolaJobs.set(id, res); wsolaWorker.postMessage({ id, x, rate }, [x.buffer]); });
+  }
+  const stretched = new Map();   // "key@rate" -> AudioBuffer
+  const stretching = new Map();  // "key@rate" -> Promise
+  const rateKey = (key, rate) => key + '@' + rate;
+  function hasBuffer(key, rate) { return rate === 1 ? buffers.has(key) : stretched.has(rateKey(key, rate)); }
+  // 指定速度の再生用バッファを返す (rate=1 なら元のまま)
+  async function getBuffer(key, rate) {
+    const buf = await load(key);
+    if (rate === 1) return buf;
+    const rk = rateKey(key, rate);
+    if (stretched.has(rk)) return stretched.get(rk);
+    if (stretching.has(rk)) return stretching.get(rk);
+    const p = (async () => {
+      // モノラルにまとめてから変換 (メモリ節約)
+      const n = buf.length, mono = new Float32Array(n);
+      for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i]; }
+      if (buf.numberOfChannels > 1) for (let i = 0; i < n; i++) mono[i] /= buf.numberOfChannels;
+      renderParts(); renderSync();
+      const y = await timeStretch(mono, rate);
+      const out = ctx.createBuffer(1, y.length, buf.sampleRate);
+      out.copyToChannel(y, 0);
+      // 他の速度のものは捨てる
+      for (const k of [...stretched.keys()]) if (!k.endsWith('@' + rate)) stretched.delete(k);
+      stretched.set(rk, out); stretching.delete(rk);
+      renderParts(); renderSync(); sendStatus();
+      return out;
+    })();
+    stretching.set(rk, p);
+    renderParts(); renderSync();
+    return p;
+  }
+  const syncRate = () => state.rate || 1;
+
+  // ====== みんなで合わせる (同期再生) ======
+  let source = null, playingInfo = null;
+  function stopSync() {
+    if (source) { const n = source; source = null; try { n.stop(); } catch {} n.disconnect(); }
+    playingInfo = null;
+  }
+  async function scheduleFromState() {
+    stopSync();
+    if (ctx && ctx.state !== 'running') { try { await ctx.resume(); } catch {} }
+    const key = syncFile(), rate = syncRate(), startAt = state.startAt;
+    if (state.status !== 'playing' || !key) return;
+    const buf = await getBuffer(key, rate);
+    if (state.status !== 'playing' || syncFile() !== key || syncRate() !== rate || state.startAt !== startAt) return;
+    stopSync();
+    const ctxNow = ctx.currentTime;
+    let ctxStart = ctxNow + ((state.startAt - offset) - localNow()) / 1000 - (ctx.outputLatency || ctx.baseLatency || 0);
+    let pos = state.position;                       // 元の曲の秒数
+    if (ctxStart < ctxNow + 0.02) { pos += ((ctxNow + 0.02) - ctxStart) * rate; ctxStart = ctxNow + 0.02; }
+    const bufPos = pos / rate;                      // 変換済みバッファ上の秒数
+    if (bufPos >= buf.duration) return;
+    source = ctx.createBufferSource();
+    source.buffer = buf;
+    source.connect(ctx.destination);
+    source.start(ctxStart, bufPos);
+    playingInfo = { key, ctxStart, position: pos, rate };
+  }
+  function resync() {
+    if (state.status !== 'playing' || !playingInfo) return;
+    const actual = playingInfo.position + (ctx.currentTime - playingInfo.ctxStart) * playingInfo.rate;
+    if (Math.abs(expectedPosition() - actual) > 0.03) scheduleFromState();
+  }
+  function expectedPosition() {
+    return state.status === 'playing' ? state.position + (serverNow() - state.startAt) / 1000 * syncRate() : state.position;
+  }
+  function applyState(s) {
+    const songChanged = s.song !== state.song, rateChanged = (s.rate || 1) !== (state.rate || 1);
+    state = s;
+    renderSync();
+    if (!ctx) return;
+    if (songChanged || rateChanged) preloadAll();
+    if (s.status === 'playing') { soloStop(); scheduleFromState(); }
+    else stopSync();
+    sendStatus();
+    renderSolo();
+  }
+
+  // ====== リーダー操作 ======
+  function leaderPlay(position) {
+    const maxRtt = Math.max(0, ...members.map(m => m.rtt || 0));
+    send({ type: 'play', position, leadMs: Math.min(4000, Math.max(800, maxRtt * 2 + 600)) });
+  }
+  function leaderSeekPaused(pos) { send({ type: 'play', position: pos, leadMs: 800 }); setTimeout(() => send({ type: 'pause' }), 50); }
+  el.playBtn.onclick = () => leaderPlay(state.status === 'playing' ? expectedPosition() : state.position);
+  el.pauseBtn.onclick = () => send({ type: 'pause' });
+  el.restart.onclick = () => state.status === 'playing' ? leaderPlay(0) : send({ type: 'stop' });
+  el.back5.onclick = () => nudge(-5);
+  el.fwd5.onclick = () => nudge(5);
+  function nudge(d) {
+    const pos = Math.max(0, expectedPosition() + d);
+    state.status === 'playing' ? leaderPlay(pos) : leaderSeekPaused(pos);
+  }
+  let seeking = false;
+  el.seek.addEventListener('input', () => { if (!isLeader()) return; seeking = true; el.tCur.textContent = fmt(el.seek.value / 1000 * syncDuration()); });
+  el.seek.addEventListener('change', () => {
+    if (!isLeader()) { seeking = false; return; }
+    const pos = el.seek.value / 1000 * syncDuration();
+    seeking = false;
+    state.status === 'playing' ? leaderPlay(pos) : leaderSeekPaused(pos);
+  });
+  el.syncMark.onclick = () => { if (isLeader() && state.song) send({ type: 'markAdd', t: expectedPosition() }); };
+  function renderSyncMarks() {
+    el.syncMarks.innerHTML = '';
+    el.syncMark.classList.toggle('hidden', !isLeader());
+    const arr = (state.song && sharedMarks[state.song]) || [];
+    el.syncMarksHint.textContent = arr.length ? (isLeader() ? 'タップするとそこから全員で再生' : '記憶した位置（リーダーが使います）') : (isLeader() ? '再生位置を記憶できます' : '');
+    for (const t of arr) {
+      const b = document.createElement('button');
+      b.className = 'mark';
+      b.innerHTML = `${fmt(t)}<span class="muted" style="font-size:11px">.${Math.round(t * 10) % 10}</span>${isLeader() ? '<span class="x">×</span>' : ''}`;
+      b.disabled = !isLeader();
+      b.onclick = () => { if (isLeader()) leaderPlay(t); };
+      const x = b.querySelector('.x');
+      if (x) x.onclick = e => { e.stopPropagation(); if (confirm(`${fmt(t)} の記憶を削除しますか？（全員から消えます）`)) send({ type: 'markDel', t }); };
+      el.syncMarks.appendChild(b);
+    }
+  }
+  el.syncRatePresets.onclick = e => {
+    const b = e.target.closest('button'); if (!b || !isLeader()) return;
+    const r = parseFloat(b.dataset.rate);
+    if (state.status === 'playing' && !confirm('速度を変えると一旦停止します。各スマホで変換が終わってから再生し直してください。')) return;
+    send({ type: 'rate', rate: r });
+  };
+  el.leaderBtn.onclick = () => {
+    if (isLeader()) send({ type: 'releaseLeader' });
+    else if (leaderId === null || confirm('すでにリーダーがいます。交代しますか？')) send({ type: 'claimLeader' });
+  };
+  const syncDuration = () => { const b = syncFile() && buffers.get(syncFile()); return b ? b.duration : 0; };
+
+  // ====== ひとりで練習 (ローカル再生) ======
+  // <audio> 要素を使う: 音程を保ったまま速度を変えられ、メモリも食わない
+  let soloSong = null;
+  try { soloSong = localStorage.getItem('acapera.soloSong'); } catch {}
+  let soloInfo = null;                       // 再生中なら { key }
+  let soloPos = 0;                           // 停止中の位置
+  let soloRate = 1;
+  try { soloRate = parseFloat(localStorage.getItem('acapera.rate')) || 1; } catch {}
+  const soloAudio = new Audio();
+  soloAudio.preload = 'auto';
+  soloAudio.setAttribute('playsinline', '');
+  soloAudio.preservesPitch = true; soloAudio.mozPreservesPitch = true; soloAudio.webkitPreservesPitch = true;
+  let soloLoadedKey = null;
+  const soloFile = () => partFor(soloSong);
+  const soloDuration = () => (soloLoadedKey === soloFile() && isFinite(soloAudio.duration)) ? soloAudio.duration : (() => { const b = soloFile() && buffers.get(soloFile()); return b ? b.duration : 0; })();
+  // リーダー再生中はロック。ただし曲が終わった後 (位置が曲の長さを超えた) は解除
+  const soloLocked = () => { const d = syncDuration(); return state.status === 'playing' && !(d && expectedPosition() > d); };
+  let lastLocked = null;
+  function soloPosition() { return soloInfo ? soloAudio.currentTime : soloPos; }
+  function soloEnsureSrc() {
+    const key = soloFile();
+    if (!key) return false;
+    if (soloLoadedKey !== key) {
+      soloAudio.src = audioUrl(key);
+      soloLoadedKey = key;
+      soloAudio.load();
+    }
+    return true;
+  }
+  function soloStop() {
+    if (soloInfo) soloPos = soloAudio.currentTime;
+    soloAudio.pause();
+    soloInfo = null;
+    renderSolo();
+  }
+  let soloGen = 0;
+  async function soloPlay(pos) {
+    if (!ctx || soloLocked()) return;
+    soloStop();
+    if (!soloEnsureSrc()) return;
+    const gen = ++soloGen;
+    const key = soloFile();
+    soloAudio.playbackRate = soloRate;
+    try { soloAudio.currentTime = Math.max(0, pos); } catch {}
+    soloInfo = { key };
+    renderSolo();
+    try { await soloAudio.play(); }
+    catch (e) {
+      // 連打で新しい play() に置き換えられた場合は無視。本当に失敗したときだけ停止表示に戻す
+      if (gen !== soloGen) return;
+      console.warn('solo play failed', e); soloInfo = null; renderSolo(); return;
+    }
+    if (gen !== soloGen) return;
+    // play() 後に currentTime が効かない環境向けにもう一度
+    if (Math.abs(soloAudio.currentTime - pos) > 1) { try { soloAudio.currentTime = pos; } catch {} }
+  }
+  soloAudio.addEventListener('ended', () => { soloInfo = null; soloPos = 0; renderSolo(); });
+  // 外部要因 (電話・他アプリなど) で止まったとき。自分で pause() した直後に再生し直した場合は paused=false なので無視される
+  soloAudio.addEventListener('pause', () => { if (soloInfo && soloAudio.paused && !soloAudio.ended) { soloPos = soloAudio.currentTime; soloInfo = null; renderSolo(); } });
+  function setSoloRate(r) {
+    soloRate = Math.round(Math.max(0.5, Math.min(1.5, r)) * 100) / 100;
+    try { localStorage.setItem('acapera.rate', String(soloRate)); } catch {}
+    soloAudio.playbackRate = soloRate;
+    renderRate();
+  }
+  function renderRate() {
+    el.rateVal.textContent = `${soloRate.toFixed(2)}x`;
+    el.rateSlider.value = Math.round(soloRate * 100);
+    for (const b of el.ratePresets.querySelectorAll('button')) b.classList.toggle('selected', parseFloat(b.dataset.rate) === soloRate);
+  }
+  el.rateSlider.addEventListener('input', () => setSoloRate(el.rateSlider.value / 100));
+  el.ratePresets.onclick = e => { const b = e.target.closest('button'); if (b) setSoloRate(parseFloat(b.dataset.rate)); };
+  function selectSoloSong(name) {
+    if (name === soloSong) return;
+    soloStop(); soloPos = 0; soloSong = name;
+    try { localStorage.setItem('acapera.soloSong', name); } catch {}
+    soloEnsureSrc();
+    renderSolo();
+  }
+  el.soloPlayBtn.onclick = async () => { await ensureCtx(); soloPlay(soloInfo ? soloPosition() : soloPos); };
+  el.soloPauseBtn.onclick = () => soloStop();
+  el.soloRestart.onclick = () => soloInfo ? soloPlay(0) : (soloPos = 0, renderSolo());
+  el.soloBack5.onclick = () => soloNudge(-5);
+  el.soloFwd5.onclick = () => soloNudge(5);
+  function soloNudge(d) {
+    const p = Math.max(0, soloPosition() + d);
+    soloInfo ? soloPlay(p) : (soloPos = p, renderSolo());
+  }
+  function marksFor(song) { try { return JSON.parse(localStorage.getItem('acapera.marks.' + song) || '[]'); } catch { return []; } }
+  function saveMarks(song, arr) { try { localStorage.setItem('acapera.marks.' + song, JSON.stringify(arr)); } catch {} }
+  el.soloMark.onclick = () => {
+    if (!soloSong || !soloFile()) return;
+    const t = Math.round(soloPosition() * 10) / 10;
+    const arr = marksFor(soloSong);
+    if (!arr.some(m => Math.abs(m - t) < 0.5)) { arr.push(t); arr.sort((a, b) => a - b); saveMarks(soloSong, arr); }
+    renderMarks();
+  };
+  function renderMarks() {
+    el.soloMarks.innerHTML = '';
+    if (!soloSong) return;
+    for (const t of marksFor(soloSong)) {
+      const b = document.createElement('button');
+      b.className = 'mark';
+      b.innerHTML = `${fmt(t)}<span class="muted" style="font-size:11px">.${Math.round(t * 10) % 10}</span><span class="x">×</span>`;
+      b.onclick = () => { if (soloLocked() || !soloFile()) return; soloInfo ? soloPlay(t) : (soloPos = t, renderSolo()); };
+      b.querySelector('.x').onclick = e => {
+        e.stopPropagation();
+        if (!confirm(`${fmt(t)} の記憶を削除しますか？`)) return;
+        saveMarks(soloSong, marksFor(soloSong).filter(m => m !== t)); renderMarks();
+      };
+      el.soloMarks.appendChild(b);
+    }
+  }
+  let soloSeeking = false;
+  el.soloSeek.addEventListener('input', () => { soloSeeking = true; el.soloCur.textContent = fmt(el.soloSeek.value / 1000 * soloDuration()); });
+  el.soloSeek.addEventListener('change', () => {
+    const p = el.soloSeek.value / 1000 * soloDuration();
+    soloSeeking = false;
+    soloInfo ? soloPlay(p) : (soloPos = p, renderSolo());
+  });
+
+  // ====== 描画 ======
+  function renderAll() { renderRole(); renderParts(); renderSync(); renderSolo(); renderMembers(); }
+  function renderRole() {
+    const lead = isLeader();
+    el.roleBadge.textContent = lead ? 'あなたがリーダー' : 'メンバー';
+    el.roleBadge.className = 'badge' + (lead ? ' leader' : '');
+    el.leaderBtn.textContent = lead ? 'リーダーをやめる' : 'リーダーになる';
+    el.leaderControls.classList.toggle('hidden', !lead);
+    el.followerNote.classList.toggle('hidden', lead);
+    el.seek.disabled = !lead;
+    el.seek.style.pointerEvents = lead ? '' : 'none';
+    const leader = members.find(m => m.leader);
+    el.leaderName.textContent = leader ? `リーダー: ${leader.name}` : 'リーダーがいません';
+    el.myNameLabel.textContent = myName;
+  }
+  function renderParts() {
+    el.partBlocks.innerHTML = '';
+    for (const [song, fs] of Object.entries(songs)) {
+      const blk = document.createElement('div');
+      blk.className = 'songBlock';
+      const nm = document.createElement('div');
+      nm.className = 'name';
+      nm.textContent = song + (!STATIC && song === state.song ? '　← いま合わせる曲' : '');
+      blk.appendChild(nm);
+      const chips = document.createElement('div');
+      chips.className = 'chips';
+      const mine = partFor(song);
+      for (const f of fs) {
+        const key = fileKey(song, f);
+        const b = document.createElement('button');
+        b.className = 'chip' + (key === mine ? ' selected' : '');
+        const who = members.filter(m => m.id !== myId && m.file === key).map(m => m.name).join('・');
+        const needRate = song === state.song ? syncRate() : 1;
+        const st = STATIC ? '' : key === mine ? (hasBuffer(key, needRate) ? '<span class="st">✓</span>' : (loading.has(key) || stretching.has(rateKey(key, needRate))) ? '<span class="st">⏳</span>' : '<span class="st">…</span>') : '';
+        b.innerHTML = `${partName(key)}${who ? `<span class="who">${who}</span>` : ''}${st}`;
+        b.onclick = () => {
+          setPart(song, key);
+          renderParts(); renderSync(); renderSolo(); sendStatus();
+          if (ctx) { preloadAll(); if (song === state.song && state.status === 'playing') scheduleFromState(); if (song === soloSong) { soloStop(); soloEnsureSrc(); } }
+        };
+        chips.appendChild(b);
+      }
+      blk.appendChild(chips);
+      el.partBlocks.appendChild(blk);
+    }
+  }
+  function renderSongChips(container, current, onPick, enabled) {
+    container.innerHTML = '';
+    for (const name of Object.keys(songs)) {
+      const b = document.createElement('button');
+      b.className = 'chip song' + (name === current ? ' selected' : '');
+      b.textContent = name;
+      b.disabled = !enabled;
+      b.onclick = () => onPick(name);
+      container.appendChild(b);
+    }
+  }
+  function renderSync() {
+    const playing = state.status === 'playing';
+    const key = syncFile();
+    const ended = playing && !soloLocked();
+    el.syncState.textContent = ended ? '終了' : playing ? '▶ 再生中' : '停止中';
+    el.syncState.className = 'state' + (playing && !ended ? ' on' : '');
+    el.syncTitle.textContent = state.song ? `${state.song}　${key ? partName(key) : '（パート未選択）'}` : '曲が選ばれていません';
+    el.syncCard.classList.toggle('active', playing);
+    const r = syncRate();
+    el.syncRateVal.textContent = `${r.toFixed(2)}x`;
+    for (const b of el.syncRatePresets.querySelectorAll('button')) { b.classList.toggle('selected', parseFloat(b.dataset.rate) === r); b.disabled = !isLeader(); }
+    const busy = key && r !== 1 && !hasBuffer(key, r);
+    el.syncRateNote.textContent = r === 1 ? '' : busy ? (ctx ? '⏳ この速度用の音源を変換中… (数秒〜十数秒)' : '参加後に変換します') : '✓ 変換済み';
+    renderSyncMarks();
+    el.playBtn.textContent = playing ? '▶ ここから再同期' : '▶ 再生';
+    if (isLeader()) renderSongChips(el.songRow, state.song, name => send({ type: 'song', song: name }), true);
+    else renderSongChips(el.songRow, state.song, () => {}, false);
+    renderParts();
+  }
+  function renderSolo() {
+    const locked = soloLocked();
+    const key = soloFile();
+    const on = !!soloInfo;
+    el.soloState.textContent = on ? '▶ 再生中' : '停止中';
+    el.soloState.className = 'state' + (on ? ' on' : '');
+    el.soloTitle.textContent = soloSong ? `${soloSong}　${key ? partName(key) : '（パート未選択）'}` : '曲を選んでください';
+    el.soloCard.classList.toggle('dim', locked);
+    el.soloCard.classList.toggle('active', on);
+    el.soloLock.classList.toggle('hidden', !locked);
+    renderSongChips(el.soloSongRow, soloSong, selectSoloSong, !locked);
+    for (const b of [el.soloPlayBtn, el.soloPauseBtn, el.soloBack5, el.soloFwd5, el.soloRestart]) b.disabled = locked || !key || !ctx;
+    el.soloSeek.disabled = locked || !key;
+    el.soloMark.disabled = locked || !key || !ctx;
+    renderMarks();
+  }
+  function renderMembers() {
+    el.memberCount.textContent = `${members.length}人`;
+    const nr = members.filter(m => !m.ready);
+    el.notReady.textContent = nr.length ? `⏳ 準備中: ${nr.map(m => m.name).join('、')}（音源の読み込み待ち。少し待ってから再生してください）` : '';
+    el.notReady.classList.toggle('hidden', !nr.length);
+    el.members.innerHTML = '';
+    for (const m of members) {
+      const d = document.createElement('div');
+      d.className = 'member';
+      const part = m.file ? partName(m.file) : '未選択';
+      d.innerHTML = `<span>${m.name}${m.id === myId ? '（自分）' : ''}${m.leader ? '<span class="tag">リーダー</span>' : ''}</span>` +
+        `<span class="muted">${part} ${m.ready ? '✓' : '…'} ${m.rtt != null ? m.rtt + 'ms' : ''}</span>`;
+      el.members.appendChild(d);
+    }
+  }
+  function tick() {
+    const d = syncDuration();
+    el.tDur.textContent = fmt(d);
+    // 曲が終わったらリーダーが全員を停止状態 (頭) に戻す
+    if (isLeader() && state.status === 'playing' && d && expectedPosition() > d + 0.5) send({ type: 'stop' });
+    const lk = soloLocked();
+    if (lk !== lastLocked) { lastLocked = lk; renderSolo(); renderSync(); }
+    if (!seeking) {
+      const pos = Math.min(d, expectedPosition());
+      el.tCur.textContent = fmt(pos);
+      el.seek.value = d ? Math.round(pos / d * 1000) : 0;
+    }
+    const sd = soloDuration();
+    el.soloDur.textContent = fmt(sd);
+    if (!soloSeeking) {
+      const p = ctx ? Math.min(sd, soloPosition()) : 0;
+      el.soloCur.textContent = fmt(p);
+      el.soloSeek.value = sd ? Math.round(p / sd * 1000) : 0;
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // ====== 名前の選択 ======
+  const NAMES = ['ゲンキ', 'リエ', 'ユカ', 'シホ', 'アスカ', 'ミヅキ'];
+  let savedName = '';
+  try { savedName = localStorage.getItem('acapera.name') || ''; } catch {}
+  function renderNames() {
+    el.names.innerHTML = '';
+    for (const n of NAMES) {
+      const b = document.createElement('button');
+      b.className = 'nameBtn' + (n === myName ? ' selected' : '');
+      b.textContent = n;
+      b.onclick = () => { myName = n; el.nameInput.value = ''; renderNames(); el.joinBtn.disabled = false; };
+      el.names.appendChild(b);
+    }
+  }
+  el.nameInput.addEventListener('input', () => { myName = el.nameInput.value.trim(); renderNames(); el.joinBtn.disabled = !myName; });
+  if (STATIC && !savedName) savedName = 'ひとり';
+  if (NAMES.includes(savedName)) { myName = savedName; el.joinBtn.disabled = false; }
+  else if (savedName) { myName = savedName; el.nameInput.value = savedName; el.joinBtn.disabled = false; }
+  renderNames();
+
+  // ====== 参加 (AudioContext のアンロック) ======
+  // 音を有効にする (ユーザーのタップの中で呼ぶ必要がある)
+  async function ensureCtx() {
+    if (ctx) return;
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    try { await ctx.resume(); } catch {}
+    const b = ctx.createBuffer(1, 1, ctx.sampleRate); const s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start();
+    el.tapBanner.classList.add('hidden');
+    sendStatus();
+    preloadAll();
+    soloEnsureSrc();
+    if (state.status === 'playing') scheduleFromState();
+    renderAll();
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); } catch {}
+  }
+  el.joinBtn.onclick = async () => {
+    if (!myName) return;
+    try { localStorage.setItem('acapera.name', myName); } catch {}
+    el.gate.classList.add('hidden');
+    await ensureCtx();
+    sendStatus(); renderAll();
+  };
+  // 名前を覚えていれば参加画面を飛ばす。音はページのどこかをタップした時点で有効になる
+  if (myName) {
+    el.gate.classList.add('hidden');
+    el.tapBanner.classList.remove('hidden');
+    const unlock = () => { if (!ctx) ensureCtx(); };
+    document.addEventListener('touchend', unlock, { passive: true });
+    document.addEventListener('click', unlock);
+    document.addEventListener('keydown', unlock);
+  }
+  el.changeName.onclick = () => {
+    try { localStorage.removeItem('acapera.name'); } catch {}
+    el.nameInput.value = ''; myName = ''; renderNames(); el.joinBtn.disabled = true;
+    el.gate.classList.remove('hidden');
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && ctx) { resumeAudio(); syncBurst(); }
+  });
+  // 音声が止まっていたら (iPhone の画面ロック・電話・他アプリの音など) 復帰させる
+  async function resumeAudio() {
+    if (!ctx) return;
+    if (ctx.state !== 'running') { try { await ctx.resume(); } catch {} }
+    if (ctx.state === 'running') {
+      el.audioBanner.classList.add('hidden');
+      if (state.status === 'playing' && !playingInfo) scheduleFromState();
+    } else {
+      el.audioBanner.classList.remove('hidden');
+    }
+  }
+  el.audioBanner.onclick = resumeAudio;
+  document.addEventListener('touchend', () => { if (ctx && ctx.state !== 'running') resumeAudio(); }, { passive: true });
+  setInterval(() => {
+    if (!ctx) return;
+    if (ctx.state !== 'running') resumeAudio();
+    // 同期再生中なのに音源が鳴っていなければ鳴らし直す
+    else if (state.status === 'playing' && !playingInfo && syncFile() && hasBuffer(syncFile(), syncRate()) && soloLocked()) scheduleFromState();
+  }, 1000);
+  // 音テスト (サイレントスイッチや音量の確認用)
+  el.testBtn.onclick = async () => {
+    await ensureCtx();
+    await resumeAudio();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 440; g.gain.value = 0.3;
+    o.connect(g); g.connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + 0.4);
+  };
+
+  // ====== 起動 ======
+  renderRate();
+  el.urlText.textContent = location.href;
+  try { new QRCode(el.qr, { text: location.href, width: 180, height: 180 }); } catch {}
+  if (STATIC) startStatic(); else { connect(); setInterval(sendPing, 3000); setInterval(resync, 5000); }
+  tick();
+
+  // ====== サーバーなしモード ======
+  async function startStatic() {
+    document.body.classList.add('static');
+    el.soloCard.querySelector('.num').textContent = '2';
+    el.connDot.className = 'dot ok';
+    el.connText.textContent = 'ひとり練習モード（サーバー不要）';
+    document.title = 'AcaPera ひとり練習';
+    try {
+      songs = await (await fetch('files.json', { cache: 'no-cache' })).json();
+    } catch (e) { el.connDot.className = 'dot bad'; el.connText.textContent = '曲一覧を読み込めませんでした'; return; }
+    if (!soloSong || !songs[soloSong]) soloSong = Object.keys(songs)[0] || null;
+    renderAll();
+    if (ctx) soloEnsureSrc();
+    // 一度開いた音源はスマホに保存して、電波がなくても使えるようにする
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
