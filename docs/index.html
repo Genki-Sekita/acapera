@@ -8,17 +8,19 @@
 <script>window.ACAPERA_STATIC = true;</script>
 <style>
   :root {
-    --bg: #0f1115; --card: #1a1d24; --card2: #242935; --text: #eef0f4; --muted: #8b93a3;
-    --accent: #ff8a3d; --accent2: #3dd6ff; --ok: #4cd964; --warn: #ffcc00; --bad: #ff5a5a;
+    --bg: #fff5f8; --card: #ffffff; --card2: #fdeef3; --line: #f7dce6; --text: #3b2a32; --muted: #a8899a;
+    --accent: #f0588e; --accent2: #d63f76; --ink: #d63f76; --soft: #ffe3ec; --ok: #35b98a; --warn: #d9900b; --bad: #ef4d6a;
+    --shadow: 0 2px 14px rgba(214, 63, 118, .07);
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; padding: 12px; padding-bottom: 40px; }
   header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 2px 10px; }
-  header .title { font-size: 18px; font-weight: 700; }
+  header .title, .title { font-size: 20px; font-weight: 800; letter-spacing: .02em; color: var(--text); }
+  .heart { color: var(--accent); font-size: .8em; margin-left: 3px; }
   header .sub { font-size: 12px; color: var(--muted); }
   .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--card2); color: var(--muted); white-space: nowrap; }
-  .badge.leader { background: var(--accent); color: #111; font-weight: 700; }
-  .card { background: var(--card); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+  .badge.leader { background: var(--accent); color: #fff; font-weight: 700; }
+  .card { background: var(--card); border-radius: 18px; padding: 14px; margin-bottom: 12px; border: 1px solid var(--line); box-shadow: var(--shadow); }
   .card.active { outline: 2px solid var(--accent); }
   .card.dim { opacity: .55; }
   .card h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -26,20 +28,21 @@
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .muted { color: var(--muted); font-size: 13px; }
   .hint { color: var(--muted); font-size: 13px; margin-top: 8px; line-height: 1.5; }
-  button { border: 0; border-radius: 12px; padding: 12px 16px; font-size: 16px; font-weight: 600; color: #fff; background: var(--card2); cursor: pointer; }
+  button { border: 0; border-radius: 12px; padding: 12px 16px; font-size: 16px; font-weight: 600; color: var(--text); background: var(--card2); cursor: pointer; font-family: inherit; transition: background .15s, color .15s; }
   button:disabled { opacity: .35; cursor: default; }
-  button.primary { background: var(--accent); color: #111; }
+  button.primary { background: var(--accent); color: #fff; }
   button.big { font-size: 22px; padding: 20px; width: 100%; }
-  button.ghost { background: transparent; color: var(--accent2); padding: 6px 8px; font-size: 13px; }
+  button.ghost { background: transparent; color: var(--ink); padding: 6px 8px; font-size: 13px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { padding: 10px 14px; font-size: 15px; border-radius: 999px; border: 2px solid transparent; position: relative; }
-  .chip.selected { background: var(--accent); color: #111; }
-  .chip.song.selected { background: var(--accent2); color: #111; }
+  .chip.selected { background: var(--accent); color: #fff; }
+  .chip.song.selected { background: var(--accent); color: #fff; }
   .chip .who { display: block; font-size: 10px; font-weight: 400; opacity: .8; }
-  .chip .st { position: absolute; top: -4px; right: -2px; font-size: 10px; }
+  .chip .st { position: absolute; top: -6px; right: -4px; font-size: 10px; background: #fff; color: var(--muted); border-radius: 999px; padding: 1px 4px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+  .chip .st.ok { color: var(--ok); }
   .songBlock { padding: 10px; background: var(--card2); border-radius: 12px; margin-bottom: 8px; }
   .songBlock .name { font-weight: 700; font-size: 15px; margin-bottom: 8px; }
-  .songBlock .chip { background: #30364a; }
+  .songBlock .chip { background: #fff; }
   .songBlock .chip.selected { background: var(--accent); }
   .transport { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
   input[type=range] { width: 100%; height: 36px; accent-color: var(--accent); margin: 4px 0 0; }
@@ -47,12 +50,12 @@
   .time { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); }
   .now { font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .now .state { font-size: 13px; padding: 3px 8px; border-radius: 6px; background: var(--card2); color: var(--muted); font-weight: 600; }
-  .now .state.on { background: var(--ok); color: #111; }
+  .now .state.on { background: var(--ok); color: #fff; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 5px; }
   .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
   .members { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
   .member { display: flex; justify-content: space-between; padding: 6px 10px; background: var(--card2); border-radius: 8px; }
-  .tag { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: var(--accent); color: #111; margin-left: 6px; }
+  .tag { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: var(--accent); color: #fff; margin-left: 6px; }
   body.static #syncCard, body.static #leaderBtn, body.static #roleBadge, body.static #changeName, body.static #membersBox, body.static .syncOnly { display: none !important; }
   body.static .staticOnly { display: block; }
   .staticOnly { display: none; }
@@ -64,16 +67,16 @@
   #flowCanvas { display: block; width: 100%; touch-action: pan-y; }
   #flowFull { position: fixed; inset: 0; z-index: 50; background: #fff; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   #flowFull.hidden { display: none; }
-  #flowFullBar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: #1a1d24; }
+  #flowFullBar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: #fff; border-bottom: 1px solid var(--line); }
   #flowFullBar button { padding: 6px 12px; font-size: 15px; }
   #flowFullBar .muted { font-size: 12px; white-space: nowrap; overflow: hidden; }
   #ffSeek { flex: 1; position: relative; height: 32px; margin: 0 8px; touch-action: none; cursor: pointer; }
-  #ffSeek::before { content: ''; position: absolute; left: 0; right: 0; top: 14px; height: 4px; border-radius: 2px; background: #3a3f4b; }
+  #ffSeek::before { content: ''; position: absolute; left: 0; right: 0; top: 14px; height: 4px; border-radius: 2px; background: var(--soft); }
   #ffSeekFill { position: absolute; left: 0; top: 14px; height: 4px; border-radius: 2px; background: var(--accent); width: 0; }
   #ffSeekThumb { position: absolute; top: 7px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px var(--accent); left: 0; }
-  #ffPanel { position: absolute; right: 8px; top: 48px; z-index: 2; background: #1a1d24; color: #eef0f4; border-radius: 12px; padding: 10px; box-shadow: 0 6px 20px rgba(0,0,0,0.35); max-width: min(90%, 460px); }
+  #ffPanel { position: absolute; right: 8px; top: 48px; z-index: 2; background: #fff; color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 10px; box-shadow: 0 6px 20px rgba(0,0,0,0.35); max-width: min(90%, 460px); }
   #ffPanel.hidden { display: none; }
-  #ffPanel .ttl { font-size: 12px; color: #8b93a3; margin-bottom: 6px; }
+  #ffPanel .ttl { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
   #ffPanel .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   #ffPanel button { padding: 6px 12px; font-size: 15px; }
   #flowFullBody { flex: 1; position: relative; overflow: hidden; display: flex; align-items: center; }
@@ -86,25 +89,26 @@
   .strip .missing { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #666; background: #f3f3f3; font-size: 14px; text-align: center; padding: 12px; }
   .strip .lbl { position: absolute; right: 4px; top: 2px; font-size: 11px; color: #fff; background: rgba(0,0,0,0.45); padding: 1px 6px; border-radius: 8px; pointer-events: none; }
   .strip.next { opacity: 0.92; }
-  .scoreMine { position: absolute; left: 0; right: 0; background: rgba(61,214,255,0.13); border-left: 4px solid rgba(61,170,255,0.75); pointer-events: none; }
+  .scoreMine { position: absolute; left: 0; right: 0; background: rgba(150,120,255,0.11); border-left: 4px solid rgba(140,105,240,0.7); pointer-events: none; }
   .scoreSkip { position: absolute; top: 0; bottom: 0; background: rgba(60,60,60,0.55); color: #fff; font-size: 12px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
-  .scoreHL { position: absolute; top: 0; bottom: 0; background: rgba(255,138,61,0.22); border: 2px solid rgba(255,138,61,0.9); border-radius: 4px; pointer-events: none; box-sizing: border-box; }
-  .scoreHead { position: absolute; top: 0; bottom: 0; width: 2px; background: #ff3b30; pointer-events: none; }
+  .scoreHL { position: absolute; top: 0; bottom: 0; background: rgba(240,88,142,0.16); border: 2px solid rgba(240,88,142,0.85); border-radius: 4px; pointer-events: none; box-sizing: border-box; }
+  .scoreHead { position: absolute; top: 0; bottom: 0; width: 2px; background: #e0245e; pointer-events: none; }
   #gate { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; z-index: 10; }
-  #gate input { font-size: 18px; padding: 12px; border-radius: 10px; border: 1px solid #333; background: var(--card); color: #fff; width: 100%; max-width: 320px; text-align: center; }
+  #gate input { font-size: 18px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-family: inherit; width: 100%; max-width: 320px; text-align: center; }
   details summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }
   #qr { background: #fff; padding: 8px; border-radius: 8px; display: inline-block; margin-top: 8px; }
   .hidden { display: none !important; }
   .names { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 360px; }
   .nameBtn { padding: 12px 16px; font-size: 17px; }
-  .nameBtn.selected { background: var(--accent2); color: #111; }
+  .nameBtn { background: #fff; border: 1px solid var(--line); }
+  .nameBtn.selected { background: var(--accent); color: #fff; border-color: var(--accent); }
   .lock { font-size: 13px; color: var(--warn); margin-top: 8px; }
   .banner { background: var(--bad); color: #fff; font-weight: 700; padding: 14px; border-radius: 12px; text-align: center; margin-bottom: 10px; font-size: 16px; }
   .notReady { font-size: 13px; color: var(--warn); margin-top: 6px; }
   .rate { margin-top: 12px; padding: 10px; background: var(--card2); border-radius: 12px; }
-  .rate .chip { background: #30364a; padding: 8px 12px; font-size: 14px; }
-  .rate .chip.selected { background: var(--accent2); color: #111; }
-  .rate input[type=range] { accent-color: var(--accent2); }
+  .rate .chip { background: #fff; padding: 8px 12px; font-size: 14px; }
+  .rate .chip.selected { background: var(--accent); color: #fff; }
+  .rate input[type=range] { accent-color: var(--accent); }
   .mark:disabled { opacity: .8; }
   .mark { padding: 8px 10px 8px 12px; font-size: 14px; border-radius: 999px; background: var(--card2); display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
   .mark .x { color: var(--muted); font-size: 16px; padding: 0 2px; }
@@ -115,15 +119,20 @@
   .lbl { font-size: 12px; color: var(--muted); font-weight: 600; margin: 4px 2px 6px; letter-spacing: .04em; }
   .lbl + #soloPartRow, #soloSongRow + .lbl { margin-top: 12px; }
   .songGroup { display: flex; align-items: center; gap: 8px; background: var(--card2); border-radius: 12px; padding: 6px 6px 6px 12px; margin-bottom: 6px; border: 2px solid transparent; }
-  .songGroup.cur { border-color: var(--accent2); }
+  .songGroup.cur { border-color: var(--accent); background: #fff; }
   .songGroup .gname { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .songGroup .seg { flex: 0 0 auto; }
   .songGroup .seg button { flex: 0 0 auto; padding: 8px 10px; font-size: 13px; }
-  .seg { display: flex; background: #14171d; border-radius: 10px; padding: 3px; gap: 3px; }
+  .seg { display: flex; background: var(--soft); border-radius: 10px; padding: 3px; gap: 3px; }
   .seg button { flex: 1; padding: 9px 6px; font-size: 14px; border-radius: 8px; background: transparent; color: var(--muted); }
-  .seg button.selected { background: var(--accent2); color: #111; }
+  .seg button.selected { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(214,63,118,.18); }
+  .seg button:disabled { opacity: 1; }
+  .seg button:disabled:not(.selected) { opacity: .45; }
   .parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
-  .parts .chip { border-radius: 12px; padding: 11px 4px; text-align: center; font-size: 14px; white-space: nowrap; }
+  .parts .chip { border-radius: 12px; padding: 11px 4px; text-align: center; font-size: 14px; white-space: nowrap; background: #fff; border: 1px solid var(--line); }
+  .parts .chip.selected { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .parts .chip .who { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .parts .chip.selected .who { color: #fff; }
   #scoreBox { margin-top: 14px; }
   .scoreBar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .scoreBar .seg { display: inline-flex; flex: 0 0 auto; }
@@ -132,7 +141,7 @@
   .scoreBar .zoom button { padding: 6px 11px; font-size: 16px; background: transparent; }
   @media (max-width: 400px) { .scoreBar .zoom span { display: none; } }
   .scoreBar .zoom span { font-size: 12px; color: var(--muted); min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
-  .fullBtn { margin-left: auto; padding: 8px 10px; font-size: 13px; background: var(--accent2); color: #111; }
+  .fullBtn { margin-left: auto; padding: 8px 10px; font-size: 13px; background: var(--soft); color: var(--ink); }
   .scorePos { margin-top: 6px; font-variant-numeric: tabular-nums; }
   .marksRow { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
   .markBtn { flex: 0 0 auto; padding: 9px 12px; font-size: 14px; }
@@ -141,35 +150,65 @@
   .marks .mark { flex: 0 0 auto; }
   details.more { margin-top: 12px; }
   .chip.small { padding: 6px 10px; font-size: 13px; }
-  #player { margin-top: 12px; position: relative; }
-  #player .ptop { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  #player .ptitle { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #player .state { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--card2); color: var(--muted); font-weight: 700; flex: 0 0 auto; }
-  #player .state.on { background: var(--ok); color: #111; }
+  .dock { margin-top: 12px; position: relative; }
+  .dock .ptop { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .dock .ptitle { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dock .state { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--card2); color: var(--muted); font-weight: 700; flex: 0 0 auto; }
+  .dock .state.on { background: var(--accent); color: #fff; }
   .seekRow { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .seekRow input[type=range] { flex: 1; height: 30px; margin: 0; }
   .ctrls { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
   .ctrls button { background: transparent; padding: 10px 6px; font-size: 15px; min-width: 48px; }
-  .ctrls .playBtn { width: 58px; height: 58px; min-width: 58px; border-radius: 50%; background: var(--accent); color: #111; font-size: 24px; padding: 0; }
-  .ctrls .playBtn.on { background: #fff; }
+  .ctrls .playBtn { width: 58px; height: 58px; min-width: 58px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 24px; padding: 0; box-shadow: 0 4px 14px rgba(240,88,142,.35); }
+  .ctrls .playBtn.on { background: var(--text); box-shadow: none; }
   .ctrls .rateBtn { background: var(--card2); border-radius: 999px; padding: 8px 12px; font-size: 14px; font-variant-numeric: tabular-nums; }
-  #ratePop { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); background: var(--card); border: 1px solid #2c3240; border-radius: 14px; padding: 12px; box-shadow: 0 -6px 24px rgba(0,0,0,.45); z-index: 3; }
+  #ratePop { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; box-shadow: 0 -6px 24px rgba(214,63,118,.12); z-index: 3; }
   #ratePop .chips { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
   #ratePop .chip { padding: 10px 0; font-size: 14px; border-radius: 10px; }
-  #ratePop .chip.selected { background: var(--accent2); color: #111; }
-  #ratePop input[type=range] { accent-color: var(--accent2); }
+  #ratePop .chip.selected { background: var(--accent); color: #fff; }
+  #ratePop input[type=range] { accent-color: var(--accent); }
   /* サーバーなし版: プレーヤーを画面下に固定して、楽譜を見ながら操作できるように */
-  body.static { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
-  body.static #player { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0; padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); background: rgba(22,25,32,.97); border-top: 1px solid #2a2f3a; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-  body.static #player #ratePop { left: 10px; right: 10px; }
-  @media (min-width: 700px) { body { max-width: 760px; margin: 0 auto; } body.static #player > * { max-width: 732px; margin-left: auto; margin-right: auto; } }
+  body.static, body.v-solo, body.v-sync { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
+  body.static #player, body.v-solo #player, body.v-sync #syncPlayer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0; padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.94); border-top: 1px solid var(--line); box-shadow: 0 -4px 20px rgba(214,63,118,.08); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+  body.static #player #ratePop, body.v-solo #player #ratePop { left: 10px; right: 10px; }
+  @media (min-width: 700px) { body { max-width: 760px; margin: 0 auto; } body.static #player > *, body.v-solo #player > *, body.v-sync #syncPlayer > * { max-width: 732px; margin-left: auto; margin-right: auto; } }
+  /* ===== 色まわりの仕上げ・サーバー版の画面 ===== */
+  #scoreView, #flowView { border: 1px solid var(--line); }
+  .member { background: var(--card2); }
+  .mark { background: var(--card2); color: var(--text); }
+  .ctrls button { color: var(--text); }
+  .ctrls .rateBtn { color: var(--ink); background: var(--soft); }
+  input[type=range] { accent-color: var(--accent); }
+  #gate { background: linear-gradient(180deg, #fff5f8 0%, #ffe9f0 100%); }
+  #gate .title { font-size: 30px; }
+  .modeTabs { margin: 0 0 12px; }
+  .modeTabs button { padding: 11px 6px; font-size: 15px; }
+  body.v-sync #soloCard, body.v-solo #syncCard { display: none; }
+  body.static #modeTabs { display: none !important; }
+  header > div:first-child { min-width: 0; }
+  header .sub { white-space: nowrap; }
+  header .row { flex-wrap: nowrap; }
+  header .ghost { padding: 6px 6px; font-size: 13px; white-space: nowrap; }
+  #roleBadge { display: none; }
+  .cardHead { display: flex; justify-content: flex-end; margin-bottom: 2px; }
+  .leaderPill { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--soft); color: var(--ink); }
+  .leaderPill.none { background: var(--card2); color: var(--muted); font-weight: 600; }
+  .lblNote { font-weight: 400; margin-left: 6px; letter-spacing: 0; }
+  .rateRow { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+  .rateRow .seg { flex: 1; }
+  .rateRow .seg button { padding: 7px 0; font-size: 13px; }
+  #syncCard #scoreBox { margin-top: 16px; }
+  .notReady { font-size: 12px; margin: 2px 0 4px; }
+  #followerNote { margin-top: 10px; }
+  .banner { box-shadow: var(--shadow); }
+  #flowFullBar button { background: var(--card2); }
+  #flowFullBar button.primary { background: var(--accent); color: #fff; }
 </style>
 </head>
 <body>
 
 <div id="gate">
-  <div style="font-size:40px">🎤</div>
-  <div style="font-size:20px;font-weight:700">AcaPera 同期再生</div>
+  <div class="title" style="font-size:30px">AcaPera<span class="heart">♡</span></div>
   <p class="muted">みんなのスマホで同じ音源を同じタイミングで再生します。<br>音量を上げてから「参加する」を押してください。</p>
   <div class="muted">あなたは誰？</div>
   <div class="names" id="names"></div>
@@ -178,10 +217,10 @@
 </div>
 
 <div id="audioBanner" class="banner hidden">🔇 音が止まっています。ここをタップして再開</div>
-<div id="tapBanner" class="banner hidden" style="background:var(--accent);color:#111">🔊 画面のどこかをタップすると音がオンになります</div>
+<div id="tapBanner" class="banner hidden" style="background:var(--accent);color:#fff">🔊 画面のどこかをタップすると音がオンになります</div>
 <header>
   <div>
-    <div class="title">🎤 AcaPera</div>
+    <div class="title">AcaPera<span class="heart">♡</span></div>
     <div class="sub"><span class="dot" id="connDot"></span><span id="connText">接続中…</span> <span id="syncText"></span></div>
   </div>
   <div class="row" style="gap:4px">
@@ -191,54 +230,49 @@
   </div>
 </header>
 
-<!-- ① パート設定 (同期用) -->
-<div class="card" id="partCard">
-  <h2><span><span class="num">1</span>自分のパート</span><span class="muted"><span id="myNameLabel"></span> <button class="ghost" id="changeName" style="padding:2px 6px">名前を変える</button></span></h2>
-  <div id="partBlocks"></div>
-  <div class="hint">曲ごとに自分が歌うパートを選びます。一度選べばこのスマホに記憶されます。</div>
-</div>
+<div class="seg modeTabs syncOnly" id="modeTabs"><button data-v="sync">みんなで合わせる</button><button data-v="solo">ひとりで練習</button></div>
 
-<!-- ② みんなで合わせる -->
+<!-- みんなで合わせる -->
 <div class="card" id="syncCard">
-  <h2><span><span class="num">2</span>みんなで合わせる</span><span class="muted" id="leaderName"></span></h2>
-  <div class="now"><span id="syncState" class="state">停止中</span><span id="syncTitle">—</span></div>
-  <div id="songRow" class="chips" style="margin-top:10px"></div>
-  <div class="rate" id="syncRateBox">
-    <div class="row" style="justify-content:space-between"><span class="muted">速度（音程はそのまま）</span><strong id="syncRateVal">1.00x</strong></div>
-    <div class="chips" id="syncRatePresets">
-      <button class="chip" data-rate="0.6">0.6x</button><button class="chip" data-rate="0.7">0.7x</button><button class="chip" data-rate="0.8">0.8x</button><button class="chip" data-rate="0.9">0.9x</button><button class="chip" data-rate="1">1.0x</button>
-    </div>
-    <div class="muted" id="syncRateNote" style="margin-top:6px"></div>
+  <div class="cardHead"><span class="leaderPill" id="leaderName"></span></div>
+  <div class="lbl">曲<span class="lblNote" id="songNote"></span></div>
+  <div id="songRow"></div>
+  <div class="lbl">自分のパート</div>
+  <div id="partBlocks" class="chips parts"></div>
+  <div class="rateRow">
+    <span class="lbl" style="margin:0">速度</span>
+    <span class="seg" id="syncRatePresets"><button data-rate="0.6">0.6</button><button data-rate="0.7">0.7</button><button data-rate="0.8">0.8</button><button data-rate="0.9">0.9</button><button data-rate="1">1.0</button></span>
+    <strong id="syncRateVal" class="hidden">1.00x</strong>
   </div>
-  <input type="range" id="seek" min="0" max="1000" value="0" step="1">
-  <div class="time"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
-  <div class="row" style="margin-top:10px;justify-content:space-between">
-    <button id="syncMark" class="hidden">📍 ここを記憶</button>
-    <span class="muted" id="syncMarksHint">記憶した位置（リーダーがタップするとそこから再生）</span>
+  <div class="muted" id="syncRateNote" style="margin-top:6px"></div>
+  <div id="syncScoreSlot"></div>
+  <div class="marksRow">
+    <button id="syncMark" class="markBtn hidden">📍 ここを記憶</button>
+    <div id="syncMarks" class="marks"></div>
   </div>
-  <div id="syncMarks" class="chips" style="margin-top:8px"></div>
-  <div id="leaderControls" class="hidden">
-    <div id="notReady" class="notReady hidden"></div>
-    <div class="transport">
-      <button class="primary big" id="playBtn">▶ 再生</button>
-      <button class="big" id="pauseBtn">⏸ 停止</button>
-    </div>
-    <div class="row" style="margin-top:10px">
-      <button id="back5">⏪ 5秒</button>
-      <button id="fwd5">5秒 ⏩</button>
-      <button id="restart">⏮ 頭から</button>
-    </div>
-  </div>
+  <div class="hint" id="syncMarksHint"></div>
   <div id="followerNote" class="hint">リーダーが再生すると、この曲の自分のパートが自動で鳴ります。画面はスリープさせないでください。</div>
+  <div id="syncPlayer" class="dock">
+    <div class="ptop"><span id="syncState" class="state">停止中</span><span id="syncTitle" class="ptitle">—</span></div>
+    <div class="seekRow"><span id="tCur">0:00</span><input type="range" id="seek" min="0" max="1000" value="0" step="1"><span id="tDur">0:00</span></div>
+    <div id="notReady" class="notReady hidden"></div>
+    <div id="leaderControls" class="ctrls hidden">
+      <button id="restart" title="頭から">⏮</button>
+      <button id="back5">−5秒</button>
+      <button id="playBtn" class="playBtn">▶</button>
+      <button id="pauseBtn" class="hidden">⏸</button>
+      <button id="fwd5">+5秒</button>
+    </div>
+  </div>
 </div>
 
 <!-- ③ ひとりで練習 -->
 <div class="card" id="soloCard">
-  <h2 class="syncOnly"><span><span class="num">3</span>ひとりで練習</span></h2>
-  <div class="lbl">曲</div>
+    <div class="lbl">曲</div>
   <div id="soloSongRow"></div>
   <div class="lbl">自分のパート</div>
   <div id="soloPartRow" class="chips parts"></div>
+  <div id="soloScoreSlot"></div>
   <div id="scoreBox" class="hidden">
     <div class="scoreBar">
       <span class="seg" id="scoreModes"><button data-mode="flow">スクロール</button><button data-mode="rows">2段</button></span>
@@ -262,7 +296,7 @@
     <div class="hint syncOnly">自分だけに聞こえます。リーダーが再生を始めると自動で止まり、みんなの再生に切り替わります。</div>
     <div class="hint staticOnly">このページはサーバーなしで動きます。一度再生した音源はスマホに保存され、電波がなくても使えます。</div>
   </details>
-  <div id="player">
+  <div id="player" class="dock">
     <div class="ptop"><span id="soloState" class="state">停止中</span><span id="soloTitle" class="ptitle">—</span></div>
     <div class="seekRow"><span id="soloCur">0:00</span><input type="range" id="soloSeek" min="0" max="1000" value="0" step="1"><span id="soloDur">0:00</span></div>
     <div class="ctrls">
@@ -284,6 +318,7 @@
 </div>
 
 <div class="card">
+  <div class="row syncOnly" style="justify-content:space-between;margin-bottom:6px"><span class="muted">あなた: <strong id="myNameLabel"></strong></span><button class="ghost" id="changeName">名前を変える</button></div>
   <details id="membersBox">
     <summary>参加者 <span id="memberCount"></span></summary>
     <div class="members" id="members" style="margin-top:8px"></div>
@@ -324,6 +359,9 @@
   const buffers = new Map();      // key -> AudioBuffer
   const loading = new Map();      // key -> Promise
   let myName = '';
+  // サーバー版の画面切り替え: 'sync' = みんなで合わせる / 'solo' = ひとりで練習
+  let view = 'sync';
+  try { view = localStorage.getItem('acapera.view') || 'sync'; } catch {}
 
   // 曲ごとのパート (このスマホに記憶)。key は "曲/ファイル名"
   const fileKey = (song, f) => song + '/' + f;
@@ -385,7 +423,7 @@
   // ====== DOM ======
   const $ = id => document.getElementById(id);
   const el = {};
-  for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks',
+  for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks','modeTabs','syncScoreSlot','soloScoreSlot','scoreBox','syncPlayer','songNote',
     'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
     'soloCard','soloState','soloTitle','soloSongRow','soloPartRow','rateBtn','ratePop','rateClose','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
     'members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffRateBtn','ffMarkBtn','ffZoomBtn','ffPanel','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
@@ -584,7 +622,7 @@
     send({ type: 'play', position, leadMs: Math.min(4000, Math.max(800, maxRtt * 2 + 600)) });
   }
   function leaderSeekPaused(pos) { send({ type: 'play', position: pos, leadMs: 800 }); setTimeout(() => send({ type: 'pause' }), 50); }
-  el.playBtn.onclick = () => leaderPlay(state.status === 'playing' ? expectedPosition() : state.position);
+  el.playBtn.onclick = () => { if (!isLeader()) return; state.status === 'playing' ? send({ type: 'pause' }) : leaderPlay(state.position || 0); };
   el.pauseBtn.onclick = () => send({ type: 'pause' });
   el.restart.onclick = () => state.status === 'playing' ? leaderPlay(0) : send({ type: 'stop' });
   el.back5.onclick = () => nudge(-5);
@@ -786,6 +824,24 @@
   // 再生位置 (秒) -> 小節番号 は bpm と offset から計算 (tempo で途中のテンポ変更に対応)
   // 表示は「いまの段」と「次の段」の2段だけを、ページ画像から切り出して並べる
   const scores = new Map();   // song -> data | null
+  // 楽譜が追いかける再生: サーバー版の「みんなで」タブではリーダーの再生、それ以外はひとり練習
+  const scoreSync = () => !STATIC && view === 'sync';
+  const scSong = () => scoreSync() ? state.song : soloSong;
+  const scFile = () => scoreSync() ? syncFile() : soloFile();
+  const scDur = () => scoreSync() ? syncDuration() : soloDuration();
+  const scPos = () => scoreSync()
+    ? (state.status === 'playing' ? Math.min(syncDuration() || 1e9, expectedPosition()) : (state.position || 0))
+    : (ctx ? soloPosition() : soloPos);
+  const scPlaying = () => scoreSync() ? soloLocked() : !!soloInfo;
+  function scSeek(t) {
+    if (scoreSync()) { if (!isLeader() || !state.song) return; state.status === 'playing' ? leaderPlay(t) : leaderSeekPaused(t); return; }
+    if (soloLocked() || !soloFile()) return;
+    soloInfo ? soloPlay(t) : (soloPos = t, renderSolo());
+  }
+  function scToggle() {
+    if (scoreSync()) { el.playBtn.click(); return; }
+    (soloInfo ? el.soloPauseBtn : el.soloPlayBtn).click();
+  }
   let scoreSong = null, scoreData = null, scoreZoom = 1;
   let strips = [];            // [上の段, 下の段]
   const scoreOffKey = song => 'acapera.scoreOff.' + song;
@@ -857,7 +913,7 @@
       if (k < 0) k = fx < sy.x[0] ? 0 : -1;
       if (k < 0) return;
       const t = measureToTime(sy.from + k);
-      if (!soloLocked() && soloFile()) { soloInfo ? soloPlay(t) : (soloPos = t, renderSolo()); }
+      scSeek(t);
     });
     return st;
   }
@@ -865,7 +921,7 @@
   const cropOf = sy => ({ top: Math.max(0, sy.y0 - 0.03), bottom: Math.min(1, sy.y1 + 0.022) });
   // 自分のパートの五線 (score.json の staffParts でパート名 -> 上から何番目) を控えめに色付け
   function myStaff() {
-    const f = soloFile(); if (!f || !scoreData || !scoreData.staffParts) return -1;
+    const f = scFile(); if (!f || !scoreData || !scoreData.staffParts) return -1;
     const i = scoreData.staffParts[partName(f)];
     return i == null ? -1 : i;
   }
@@ -913,7 +969,7 @@
     }
   }
   async function renderScore(force) {
-    const song = soloSong;
+    const song = scSong();
     if (scoreSong === song) {
       if (force && scoreData) applyScoreMode();
       return;
@@ -1029,7 +1085,7 @@
     const playX = clefW + (cssW - clefW) * 0.32;          // 赤線の位置 (固定)
     const pos = (cur.x + cur.w * frac) * z;               // 帯の中での現在位置 (CSS px)
     // 指でずらした分 (再生中は数秒で戻る)
-    if (!flowDragging && performance.now() > flowManualUntil && soloInfo) flowDrag *= 0.9;
+    if (!flowDragging && performance.now() > flowManualUntil && scPlaying()) flowDrag *= 0.9;
     if (Math.abs(flowDrag) < 0.5 && !flowDragging) flowDrag = 0;
     const left = pos - playX + flowDrag;                  // 画面左端に来る帯の位置
     const k = myStaff();
@@ -1044,7 +1100,7 @@
       const img = d.imgs[sgm.pg.file];
       if (img && img.complete && img.naturalWidth && sgm.a) drawSlice(g, img, sgm.a, F.tmpl, sgm.sx, sgm.w, dx, sgm.w * z + 0.5, z);
       // 小節番号
-      g.fillStyle = sgm.i === idx - 1 ? '#d4570f' : '#888';
+      g.fillStyle = sgm.i === idx - 1 ? '#d63f76' : '#888';
       g.fillText(String(sgm.m), dx + 3, 2);
       if (sgm.jump) {   // カットのつなぎ目
         g.strokeStyle = '#e0245e'; g.lineWidth = 2; g.setLineDash([6, 4]);
@@ -1060,12 +1116,12 @@
     // 自分のパート (楽譜の上から薄く重ねる)
     if (k >= 0 && F.tmpl.length >= 2 * k + 3) {
       const t0 = (F.tmpl[1 + 2 * k] - 0.011 * cur.pg.h) * z, t1 = (F.tmpl[2 + 2 * k] + 0.024 * cur.pg.h) * z;
-      g.fillStyle = 'rgba(61,214,255,0.13)'; g.fillRect(0, t0, cssW, t1 - t0);
+      g.fillStyle = 'rgba(150,120,255,0.11)'; g.fillRect(0, t0, cssW, t1 - t0);
     }
     // いまの小節
     const cx = cur.x * z - left;
-    g.fillStyle = 'rgba(255,138,61,0.16)'; g.fillRect(cx, 0, cur.w * z, cssH);
-    g.strokeStyle = 'rgba(255,138,61,0.9)'; g.lineWidth = 2; g.strokeRect(cx + 1, 1, cur.w * z - 2, cssH - 2);
+    g.fillStyle = 'rgba(240,88,142,0.14)'; g.fillRect(cx, 0, cur.w * z, cssH);
+    g.strokeStyle = 'rgba(240,88,142,0.85)'; g.lineWidth = 2; g.strokeRect(cx + 1, 1, cur.w * z - 2, cssH - 2);
     // 左端: ト音記号・調号 (いまの位置の段から)
     const leftSeg = F.segs[Math.max(0, lo)] || cur;
     const img0 = d.imgs[leftSeg.pg.file];
@@ -1076,13 +1132,13 @@
     }
     if (k >= 0 && F.tmpl.length >= 2 * k + 3) {
       const t0 = (F.tmpl[1 + 2 * k] - 0.011 * cur.pg.h) * z, t1 = (F.tmpl[2 + 2 * k] + 0.024 * cur.pg.h) * z;
-      g.fillStyle = 'rgba(61,214,255,0.13)'; g.fillRect(0, t0, clefW, t1 - t0);
-      g.fillStyle = 'rgba(61,170,255,0.75)'; g.fillRect(0, t0, 4, t1 - t0);
+      g.fillStyle = 'rgba(150,120,255,0.11)'; g.fillRect(0, t0, clefW, t1 - t0);
+      g.fillStyle = 'rgba(140,105,240,0.7)'; g.fillRect(0, t0, 4, t1 - t0);
     }
     g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(clefW, 0, 1, cssH);
     // 赤線 (いまの位置)。指でずらしている間は線も一緒に動く
     const hx = playX - flowDrag;
-    if (hx > clefW) { g.fillStyle = '#ff3b30'; g.fillRect(hx - 1, 0, 2, cssH); }
+    if (hx > clefW) { g.fillStyle = '#e0245e'; g.fillRect(hx - 1, 0, 2, cssH); }
     flowState = { left, z, clefW };
   }
   let flowState = null;
@@ -1131,12 +1187,12 @@
     applyScoreZoom();
   }
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && flowFullOn) closeFlowFull(); });
-  function renderFF() { el.ffPlay.textContent = soloInfo ? '⏸' : '▶'; }
+  function renderFF() { el.ffPlay.textContent = scPlaying() ? '⏸' : '▶'; el.ffRateBtn.classList.toggle('hidden', scoreSync()); }
   el.flowFullBtn.onclick = openFlowFull;
   el.ffClose.onclick = closeFlowFull;
-  el.ffPlay.onclick = () => { (soloInfo ? el.soloPauseBtn : el.soloPlayBtn).click(); setTimeout(renderFF, 50); };
-  el.ffBack.onclick = () => el.soloBack5.click();
-  el.ffFwd.onclick = () => el.soloFwd5.click();
+  el.ffPlay.onclick = () => { scToggle(); setTimeout(renderFF, 50); };
+  el.ffBack.onclick = () => scoreSync() ? el.back5.click() : el.soloBack5.click();
+  el.ffFwd.onclick = () => scoreSync() ? el.fwd5.click() : el.soloFwd5.click();
   // 全画面のシークバー (回転表示でも使えるよう自前で作る)
   let ffSeeking = null;   // ドラッグ中の位置 (秒)
   const ffFrac = ev => {
@@ -1145,19 +1201,19 @@
     return Math.max(0, Math.min(1, f));
   };
   function ffShowSeek(t) {
-    const d = soloDuration(); const f = d ? Math.max(0, Math.min(1, t / d)) : 0;
+    const d = scDur(); const f = d ? Math.max(0, Math.min(1, t / d)) : 0;
     el.ffSeekFill.style.width = (f * 100) + '%'; el.ffSeekThumb.style.left = (f * 100) + '%';
   }
   el.ffSeek.addEventListener('pointerdown', ev => {
-    if (soloLocked() || !soloFile()) return;
+    if (scoreSync() ? !isLeader() : (soloLocked() || !soloFile())) return;
     try { el.ffSeek.setPointerCapture(ev.pointerId); } catch {}
-    ffSeeking = ffFrac(ev) * soloDuration(); ffShowSeek(ffSeeking); flowDrag = 0;
+    ffSeeking = ffFrac(ev) * scDur(); ffShowSeek(ffSeeking); flowDrag = 0;
   });
-  el.ffSeek.addEventListener('pointermove', ev => { if (ffSeeking == null) return; ffSeeking = ffFrac(ev) * soloDuration(); ffShowSeek(ffSeeking); });
+  el.ffSeek.addEventListener('pointermove', ev => { if (ffSeeking == null) return; ffSeeking = ffFrac(ev) * scDur(); ffShowSeek(ffSeeking); });
   el.ffSeek.addEventListener('pointerup', () => {
     if (ffSeeking == null) return;
     const t = ffSeeking; ffSeeking = null;
-    soloInfo ? soloPlay(t) : (soloPos = t, renderSolo());
+    scSeek(t);
   });
   el.ffSeek.addEventListener('pointercancel', () => { ffSeeking = null; });
   // 全画面のパネル (速度 / 位置の記憶 / 拡大縮小)
@@ -1183,13 +1239,14 @@
     } else if (ffPanelKind === 'mark') {
       title('位置の記憶（タップでそこへ移動）');
       const r = row();
-      btn(r, '＋ ここを記憶', () => { el.soloMark.click(); renderFFPanel(); });
-      const marks = soloSong ? marksFor(soloSong) : [];
+      const sync = scoreSync();
+      if (!sync || isLeader()) btn(r, '＋ ここを記憶', () => { (sync ? el.syncMark : el.soloMark).click(); setTimeout(renderFFPanel, 300); });
+      const marks = sync ? ((state.song && sharedMarks[state.song]) || []) : soloSong ? marksFor(soloSong) : [];
       for (const t of marks) {
         const b = btn(r, `${fmt(t)}<span style="opacity:.6;font-size:11px">.${Math.round(t * 10) % 10}</span> <span class="x" style="opacity:.6">×</span>`, () => {
-          if (soloLocked() || !soloFile()) return;
-          flowDrag = 0; soloInfo ? soloPlay(t) : (soloPos = t, renderSolo());
+          flowDrag = 0; scSeek(t);
         });
+        if (sync) { b.querySelector('.x').remove(); continue; }
         b.querySelector('.x').onclick = e => {
           e.stopPropagation();
           if (!confirm(`${fmt(t)} の記憶を削除しますか？`)) return;
@@ -1233,7 +1290,7 @@
       if (!sgm) return;
       const t = scoreData.offset + scoreOffset() + scoreData.starts[sgm.i];
       flowDrag = 0;
-      if (!soloLocked() && soloFile()) { soloInfo ? soloPlay(t) : (soloPos = t, renderSolo()); }
+      scSeek(t);
     };
     el.flowCanvas.addEventListener('pointerup', end);
     el.flowCanvas.addEventListener('pointercancel', () => { active = false; flowDragging = false; });
@@ -1244,7 +1301,7 @@
   let lastScrollMeasure = -1;
   function scoreTick() {
     if (!scoreData || !strips.length) return;
-    const fi = timeToIndex(typeof ffSeeking === 'number' && flowFullOn ? ffSeeking : (ctx ? soloPosition() : soloPos));
+    const fi = timeToIndex(typeof ffSeeking === 'number' && flowFullOn ? ffSeeking : scPos());
     if (scoreMode === 'flow') {
       drawFlow(fi);
       const idx = Math.max(1, Math.min(scoreData.seq.length, Math.floor(fi)));
@@ -1252,9 +1309,9 @@
       const m = scoreData.seq[idx - 1];
       el.scorePos.textContent = `${m}小節目 ${beat}拍` + (scoreData.sequence ? `（${idx}/${scoreData.seq.length}小節め）` : ` / 全${scoreData.measures}小節`);
       if (flowFullOn) {
-        el.ffPos.textContent = `${m}小節 ${fmt(ffSeeking != null ? ffSeeking : (ctx ? soloPosition() : soloPos))}`;
-        const want = soloInfo ? '⏸' : '▶'; if (el.ffPlay.textContent !== want) el.ffPlay.textContent = want;
-        if (ffSeeking == null) ffShowSeek(ctx ? soloPosition() : soloPos);
+        el.ffPos.textContent = `${m}小節 ${fmt(ffSeeking != null ? ffSeeking : scPos())}`;
+        const want = scPlaying() ? '⏸' : '▶'; if (el.ffPlay.textContent !== want) el.ffPlay.textContent = want;
+        if (ffSeeking == null) ffShowSeek(scPos());
       }
       return;
     }
@@ -1298,40 +1355,47 @@
     el.seek.disabled = !lead;
     el.seek.style.pointerEvents = lead ? '' : 'none';
     const leader = members.find(m => m.leader);
-    el.leaderName.textContent = leader ? `リーダー: ${leader.name}` : 'リーダーがいません';
+    el.leaderName.textContent = lead ? '♡ あなたがリーダー' : leader ? `リーダー: ${leader.name}` : 'リーダーがいません';
+    el.leaderName.classList.toggle('none', !leader);
     el.myNameLabel.textContent = myName;
   }
   function renderParts() {
     el.partBlocks.innerHTML = '';
-    for (const [song, fs] of Object.entries(songs)) {
-      const blk = document.createElement('div');
-      blk.className = 'songBlock';
-      const nm = document.createElement('div');
-      nm.className = 'name';
-      nm.textContent = song + (!STATIC && song === state.song ? '　← いま合わせる曲' : '');
-      blk.appendChild(nm);
-      const chips = document.createElement('div');
-      chips.className = 'chips';
-      const mine = partFor(song);
-      for (const f of fs) {
-        const key = fileKey(song, f);
-        const b = document.createElement('button');
-        b.className = 'chip' + (key === mine ? ' selected' : '');
-        const who = members.filter(m => m.id !== myId && m.file === key).map(m => m.name).join('・');
-        const needRate = song === state.song ? syncRate() : 1;
-        const st = STATIC ? '' : key === mine ? (hasBuffer(key, needRate) ? '<span class="st">✓</span>' : (loading.has(key) || stretching.has(rateKey(key, needRate))) ? '<span class="st">⏳</span>' : '<span class="st">…</span>') : '';
-        b.innerHTML = `${partName(key)}${who ? `<span class="who">${who}</span>` : ''}${st}`;
-        b.onclick = () => {
-          setPart(song, key);
-          renderParts(); renderSync(); renderSolo(); sendStatus();
-          if (ctx) { preloadAll(); if (song === state.song && state.status === 'playing') scheduleFromState(); if (song === soloSong) { soloStop(); soloEnsureSrc(); } }
-        };
-        chips.appendChild(b);
-      }
-      blk.appendChild(chips);
-      el.partBlocks.appendChild(blk);
+    const song = state.song;
+    if (!song || !songs[song]) { el.partBlocks.innerHTML = '<div class="muted">リーダーが曲を選ぶと、ここでパートを選べます</div>'; return; }
+    const mine = partFor(song);
+    for (const f of songs[song]) {
+      const key = fileKey(song, f);
+      const b = document.createElement('button');
+      b.className = 'chip' + (key === mine ? ' selected' : '');
+      const who = members.filter(m => m.id !== myId && m.file === key).map(m => m.name).join('・');
+      const needRate = syncRate();
+      const st = key === mine ? (hasBuffer(key, needRate) ? '<span class="st ok">✓</span>' : (loading.has(key) || stretching.has(rateKey(key, needRate))) ? '<span class="st">⏳</span>' : '') : '';
+      b.innerHTML = `${partName(key)}${who ? `<span class="who">${who}</span>` : ''}${st}`;
+      b.onclick = () => {
+        setPart(song, key);
+        renderParts(); renderSync(); renderSolo(); sendStatus();
+        if (ctx) { preloadAll(); if (state.status === 'playing') scheduleFromState(); if (song === soloSong) { soloStop(); soloEnsureSrc(); } }
+      };
+      el.partBlocks.appendChild(b);
     }
   }
+  // 画面 (みんなで / ひとりで) の切り替え。楽譜は表示中の画面に移す
+  function setView(v) {
+    if (STATIC) v = 'solo';
+    view = v;
+    try { localStorage.setItem('acapera.view', v); } catch {}
+    document.body.classList.toggle('v-sync', v === 'sync');
+    document.body.classList.toggle('v-solo', v === 'solo');
+    for (const b of el.modeTabs.querySelectorAll('button')) b.classList.toggle('selected', b.dataset.v === v);
+    (v === 'sync' ? el.syncScoreSlot : el.soloScoreSlot).after(el.scoreBox);
+    renderScore(true);
+  }
+  el.modeTabs.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.v === 'sync' && soloInfo) soloStop();
+    setView(b.dataset.v); renderSolo(); renderSync();
+  };
   function renderSongChips(container, current, onPick, enabled) {
     container.innerHTML = '';
     const groups = new Map();
@@ -1386,7 +1450,7 @@
     const ended = playing && !soloLocked();
     el.syncState.textContent = ended ? '終了' : playing ? '▶ 再生中' : '停止中';
     el.syncState.className = 'state' + (playing && !ended ? ' on' : '');
-    el.syncTitle.textContent = state.song ? `${state.song}　${key ? partName(key) : '（パート未選択）'}` : '曲が選ばれていません';
+    el.syncTitle.textContent = state.song ? `${state.song} ・ ${key ? partName(key) : 'パート未選択'}` : '曲が選ばれていません';
     el.syncCard.classList.toggle('active', playing);
     const r = syncRate();
     el.syncRateVal.textContent = `${r.toFixed(2)}x`;
@@ -1394,10 +1458,13 @@
     const busy = key && r !== 1 && !hasBuffer(key, r);
     el.syncRateNote.textContent = r === 1 ? '' : busy ? (ctx ? '⏳ この速度用の音源を変換中… (数秒〜十数秒)' : '参加後に変換します') : '✓ 変換済み';
     renderSyncMarks();
-    el.playBtn.textContent = playing ? '▶ ここから再同期' : '▶ 再生';
+    el.playBtn.textContent = playing ? '⏸' : '▶';
+    el.playBtn.classList.toggle('on', playing);
+    el.songNote.textContent = isLeader() ? '（タップで全員の曲が変わります）' : '（リーダーが選びます）';
     if (isLeader()) renderSongChips(el.songRow, state.song, name => send({ type: 'song', song: name }), true);
     else renderSongChips(el.songRow, state.song, () => {}, false);
     renderParts();
+    renderScore();
   }
   function renderSolo() {
     const locked = soloLocked();
@@ -1423,7 +1490,7 @@
     el.memberCount.textContent = `${members.length}人`;
     const nr = members.filter(m => !m.ready);
     el.notReady.textContent = nr.length ? `⏳ 準備中: ${nr.map(m => m.name).join('、')}（音源の読み込み待ち。少し待ってから再生してください）` : '';
-    el.notReady.classList.toggle('hidden', !nr.length);
+    el.notReady.classList.toggle('hidden', !nr.length || !isLeader());
     el.members.innerHTML = '';
     for (const m of members) {
       const d = document.createElement('div');
@@ -1440,7 +1507,7 @@
     // 曲が終わったらリーダーが全員を停止状態 (頭) に戻す
     if (isLeader() && state.status === 'playing' && d && expectedPosition() > d + 0.5) send({ type: 'stop' });
     const lk = soloLocked();
-    if (lk !== lastLocked) { lastLocked = lk; renderSolo(); renderSync(); }
+    if (lk !== lastLocked) { lastLocked = lk; if (lk && !STATIC && view !== 'sync') setView('sync'); renderSolo(); renderSync(); }
     if (!seeking) {
       const pos = Math.min(d, expectedPosition());
       el.tCur.textContent = fmt(pos);
@@ -1549,6 +1616,7 @@
   renderRate();
   el.urlText.textContent = location.href;
   try { new QRCode(el.qr, { text: location.href, width: 180, height: 180 }); } catch {}
+  setView(STATIC ? 'solo' : view);
   if (STATIC) startStatic(); else { connect(); setInterval(sendPing, 3000); setInterval(resync, 5000); }
   tick();
 
