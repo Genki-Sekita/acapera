@@ -714,7 +714,8 @@
     else soloSeekWant = null;
   }
   for (const ev of ['loadedmetadata', 'canplay', 'playing', 'timeupdate', 'seeked']) soloAudio.addEventListener(ev, fixSoloSeek);
-  soloAudio.addEventListener('ended', () => { soloInfo = null; soloPos = 0; renderSolo(); });
+  // 終わっても頭には戻さず、最後の位置のまま止める
+  soloAudio.addEventListener('ended', () => { soloInfo = null; soloPos = soloDuration() || soloAudio.currentTime || 0; renderSolo(); });
   // 外部要因 (電話・他アプリなど) で止まったとき。自分で pause() した直後に再生し直した場合は paused=false なので無視される
   soloAudio.addEventListener('pause', () => { if (soloInfo && soloAudio.paused && !soloAudio.ended) { soloPos = soloAudio.currentTime; soloInfo = null; renderSolo(); } });
   function setSoloRate(r) {
@@ -739,7 +740,7 @@
     soloEnsureSrc();
     renderSolo();
   }
-  el.soloPlayBtn.onclick = async () => { if (soloInfo) { soloStop(); return; } await ensureCtx(); soloPlay(soloPos); };
+  el.soloPlayBtn.onclick = async () => { if (soloInfo) { soloStop(); return; } await ensureCtx(); const d = soloDuration(); soloPlay(d && soloPos >= d - 0.3 ? 0 : soloPos); };
   el.soloPauseBtn.onclick = () => soloStop();
   el.soloRestart.onclick = () => soloInfo ? soloPlay(0) : (soloPos = 0, renderSolo());
   el.soloBack5.onclick = () => soloNudge(-5);
