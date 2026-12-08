@@ -2,7 +2,7 @@
 #   python3 tools/resynth.py <notes.json>
 # - この notes.json を使う曲 (フル版・カット版) の audio/<曲>/ の全トラックが対象
 # - 元の音源は audio-orig/<曲>/ に控える (初回に自動でコピー。GitHub には上げない)
-# - 元の音符 (score-src/<notes のフォルダ名>/notes.json) と違う小節だけ、毎回「元の音源」から作り直す
+# - 元の音符 (notes.json の隣の notes-orig.json) と違う小節だけ (audio-mode.json の orig の小節は除く)、毎回「元の音源」から作り直す
 #   → 修正を元に戻せば音源も元に戻る
 # - 差し替えた小節: 5パートのピアノっぽい音 (そのトラックのパートを大きく) + 元の音源の高い音 (ボイパのシンバルなど)
 # - score/audio-rev.json に版を書く (スマホに残った古い音源を使わせない)
@@ -14,10 +14,12 @@ REV_FILE = os.path.join(SCORE_DIR, 'audio-rev.json')
 EXT = ('.mp3', '.m4a', '.wav', '.aac')
 NP = os.path.abspath(sys.argv[1])
 CUR = json.load(open(NP))
-PRISTINE_P = os.path.join(ROOT, 'score-src', os.path.basename(os.path.dirname(NP)), 'notes.json')
-if not os.path.exists(PRISTINE_P):
-    os.makedirs(os.path.dirname(PRISTINE_P), exist_ok=True); shutil.copyfile(NP, PRISTINE_P)
+PRISTINE_P = os.path.join(os.path.dirname(NP), 'notes-orig.json')     # 元の音符
+if not os.path.exists(PRISTINE_P): shutil.copyfile(NP, PRISTINE_P)
 ORIG = json.load(open(PRISTINE_P))
+# 「音源だけ元に戻す」にした小節 (音符は直したまま、音源は元の録音)
+MODE_P = os.path.join(os.path.dirname(NP), 'audio-mode.json')
+KEEP_ORIG = set(json.load(open(MODE_P)).get('orig', [])) if os.path.exists(MODE_P) else set()
 VOICES = list(CUR.keys())
 
 def frags(notes, m):
@@ -26,6 +28,7 @@ def frags(notes, m):
 def changed_measures(nmeas):
     out = set()
     for m in range(1, nmeas + 1):
+        if m in KEEP_ORIG: continue
         if any(frags(ORIG.get(v, []), m) != frags(CUR.get(v, []), m) for v in VOICES): out.add(m)
     return out
 

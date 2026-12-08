@@ -17,11 +17,12 @@ const { applyScoreEdit, applyNotesEdit, decodeEditText } = require('../score-edi
     console.log(`■ ${o.song}`);
     const upd = applyScoreEdit({ song: o.song, anchors: o.anchors, systems: o.systems });
     if (upd.length) console.log(`  タイミング・小節線 → ${upd.join(', ')}`);
-    if (o.notes) {
-      const r = await applyNotesEdit(o.song, o.notes);
+    if (o.notes || o.audioOrig) {
+      const r = await applyNotesEdit(o.song, o.notes || {}, o.audioOrig);
       if (r.measures) console.log(`  音符 ${r.measures}小節 → 楽譜を描き直しました (${r.updated.join(', ')})`);
-      if (r.measures) console.log((await r.audio) ? '  練習音源: 直した小節を合成音に差し替えました' : '  練習音源の差し替えに失敗しました');
-      changed += r.measures;
+      if (r.audioModes) console.log(`  音源の設定 ${r.audioModes}小節 (元の録音 / 楽譜どおり)`);
+      if (r.measures || r.audioModes) console.log((await r.audio) ? '  練習音源を作り直しました' : '  練習音源の作り直しに失敗しました');
+      changed += r.measures + (r.audioModes || 0);
     }
     changed += upd.length;
   }

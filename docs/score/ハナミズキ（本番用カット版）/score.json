@@ -3307,5 +3307,7 @@
  "key": 4,
  "clefs": {
   "bass": "F"
- }
+ },
+ "notesOrig": "../ハナミズキ（フル版）/notes-orig.json",
+ "audioMode": "../ハナミズキ（フル版）/audio-mode.json"
 }

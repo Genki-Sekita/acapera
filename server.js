@@ -123,8 +123,8 @@ async function saveScoreEdit(req, res) {
 async function saveNotesEdit(req, res) {
   try {
     const msg = JSON.parse(await readBody(req));
-    const r = await scoreEdit.applyNotesEdit(String(msg.song || ''), msg.patch);
-    replyJson(res, 200, { ok: true, rev: r.rev, updated: r.updated, measures: r.measures });
+    const r = await scoreEdit.applyNotesEdit(String(msg.song || ''), msg.patch, msg.audioOrig);
+    replyJson(res, 200, { ok: true, rev: r.rev, updated: r.updated, measures: r.measures, audioModes: r.audioModes });
     if (r.updated.length) { console.log('notes edited:', r.updated.join(', ')); broadcast({ type: 'scoreUpdated', songs: r.updated }); }
     // 練習音源の差し替えが終わったら、みんなに新しい音源を読み直してもらう
     if (await r.audio) { console.log('audio resynthesized'); broadcast({ type: 'audioUpdated', songs: listSongs() }); }

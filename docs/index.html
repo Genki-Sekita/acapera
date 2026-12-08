@@ -124,6 +124,12 @@
   .noteTools button { padding: 10px 0; font-size: 13px; }
   .noteTools button.on { background: var(--accent); color: #fff; }
   .noteTools button:disabled { opacity: .35; }
+  .nmAudio { border: 1px solid #f2c4d6; background: #fff6fa; border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .nmAudio .amHead { font-size: 13px; font-weight: 600; color: #b0275c; }
+  .nmAudio .amHead small { display: block; font-weight: 400; color: #8a7a9a; margin-top: 2px; }
+  .nmAudio .amBtns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .nmAudio .amBtns button { padding: 9px 4px; font-size: 12.5px; line-height: 1.3; }
+  .nmAudio .amBtns button.selected { background: var(--accent); color: #fff; border-color: var(--accent); }
   .gridLbl { font-size: 12px; align-self: center; }
   .gridSeg { flex: 1 1 auto; }
   .gridSeg button { padding: 7px 4px; font-size: 13px; }
@@ -343,6 +349,12 @@
         </div>
         <div class="editRow"><span class="muted gridLbl">動かす単位</span><span class="seg gridSeg" id="gridSeg"><button data-g="1">16分</button><button data-g="2">8分</button><button data-g="4">4分</button></span><button id="noteUndo">↶ 戻す</button></div>
         <div class="editRow"><button id="notePlaySynth">♪ 直した音で鳴らす</button><button id="notePlayOrig">▶ 原曲で聞く</button></div>
+        <div class="nmAudio hidden" id="nmAudio">
+          <div class="amHead" id="amHead"></div>
+          <div class="amBtns" id="amBtns">
+            <button data-am="score">🎹 音源を<br>楽譜と同じにする</button><button data-am="orig">🔈 音源だけ<br>元に戻す</button><button data-am="revert">↩ どちらも<br>元に戻す</button>
+          </div>
+        </div>
       </div>
       <div id="editTime" class="editBody">
         <div class="hint">再生しながら、小節の<b>1拍目</b>でボタンを押すと、いちばん近い小節の頭がそこに合います。ずれている所だけ押せばOK（前後は自動でなめらかにつながります）。</div>
@@ -520,7 +532,7 @@
   for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks','modeTabs','syncScoreSlot','soloScoreSlot','scoreBox','syncPlayer','songNote',
     'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
     'soloCard','soloState','soloTitle','soloSongRow','soloPartRow','rateBtn','ratePop','rateClose','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
-    'earSeg','adjSeg','adjVal','members','memberCount','urlText','qr','scoreBox','editBtn','editPanel','editSong','editClose','editTabs','editTime','editBars','tapHere','selPrev','selNext','selLabel','selPlay','selNow','selClear','sysPrev','sysNext','sysLabel','editStatus','editUndo','editSave','editNote','editExport','editImport','tabNotes','editNotes','nvParts','nmPrev','nmNext','nmLabel','noteCanvas','noteHint','noteTools','noteAdd','gridSeg','noteUndo','notePlaySynth','notePlayOrig','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffRateBtn','ffMarkBtn','ffZoomBtn','ffPanel','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
+    'earSeg','adjSeg','adjVal','members','memberCount','urlText','qr','scoreBox','editBtn','editPanel','editSong','editClose','editTabs','editTime','editBars','tapHere','selPrev','selNext','selLabel','selPlay','selNow','selClear','sysPrev','sysNext','sysLabel','editStatus','editUndo','editSave','editNote','editExport','editImport','tabNotes','editNotes','nvParts','nmPrev','nmNext','nmLabel','noteCanvas','noteHint','noteTools','noteAdd','gridSeg','noteUndo','notePlaySynth','notePlayOrig','nmAudio','amHead','amBtns','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffRateBtn','ffMarkBtn','ffZoomBtn','ffPanel','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
 
   const isLeader = () => myId !== null && myId === leaderId;
   const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -1603,12 +1615,13 @@
     const a = JSON.stringify(scoreData && scoreData.anchors || {}) !== editAnchorsOrig;
     const n = Object.keys(scoreData && scoreData.anchors || {}).length;
     const notes = nd ? notesPatch(nd.orig, nd.cur).n : 0;
-    return { any: a || editDirtyX.size > 0 || notes > 0, anchorsChanged: a, bars: editDirtyX.size, n, notes };
+    const audio = nd && nd.amCur ? Object.keys(amDiff(nd.amSaved, nd.amCur)).length : 0;
+    return { any: a || editDirtyX.size > 0 || notes > 0 || audio > 0, anchorsChanged: a, bars: editDirtyX.size, n, notes, audio };
   }
   function renderEditLabels() {
     if (!editing || !scoreData) return;
     const c = editChanges();
-    el.editStatus.textContent = c.any ? `未保存の変更あり（${nd ? `音符${c.notes}小節・` : ''}タイミング${c.anchorsChanged ? '✓' : '—'}・小節線${c.bars}段）` : (c.n ? `タイミング調整 ${c.n}か所` : '変更なし');
+    el.editStatus.textContent = c.any ? `未保存の変更あり（${nd ? `音符${c.notes}小節・` : ''}${c.audio ? `音源${c.audio}小節・` : ''}タイミング${c.anchorsChanged ? '✓' : '—'}・小節線${c.bars}段）` : (c.n ? `タイミング調整 ${c.n}か所` : '変更なし');
     el.editSave.disabled = !c.any; el.editUndo.disabled = !c.any;
     for (const b of el.editTabs.querySelectorAll('button')) b.classList.toggle('selected', b.dataset.t === editTabSel);
     el.editTime.classList.toggle('hidden', editTabSel !== 'time');
@@ -1709,12 +1722,13 @@
     for (const [k, x] of editDirtyX) sysMap.set(k, x);
     const out = { song, anchors: d.anchors || {}, systems: [...sysMap.values()] };
     if (nd) { const np = notesPatch(nd.pristine, nd.cur); if (np.n) out.notes = np.patch; }
+    if (nd && nd.amCur) { const am = amDiff(nd.amPub, nd.amCur); if (Object.keys(am).length) out.audioOrig = am; }
     return out;
   }
   el.editExport.onclick = async () => {
     if (!scoreData) return;
     const p = currentEditPayload();
-    if (!Object.keys(p.anchors).length && !p.systems.length && !p.notes) { toast('送る修正がありません'); return; }
+    if (!Object.keys(p.anchors).length && !p.systems.length && !p.notes && !p.audioOrig) { toast('送る修正がありません'); return; }
     const text = `AcaPera「${p.song}」の楽譜の修正です。\nこのメッセージを丸ごとアップロード係に送ると、みんなの楽譜（GitHub）に反映されます。\n${encEdit(p)}`;
     try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(text); toast('コピーしました。LINEなどに貼り付けて送ってください'); }
@@ -1748,6 +1762,10 @@
     if (o.notes && d.notes) {
       if (!(await waitFor(() => nd && nd.cur))) await loadNotes();
       if (nd) { applyNotesPatchLocal(nd.cur, o.notes); for (const v of Object.values(o.notes)) nNotes += Object.keys(v).length; }
+    }
+    if (o.audioOrig && d.notes) {
+      if (!(await waitFor(() => nd && nd.amCur))) await loadNotes();
+      if (nd && nd.amCur) { amApply(nd.amCur, o.audioOrig); nNotes += 0; }
     }
     renderEditLabels();
     toast(`取り込みました（${nNotes ? `音符${nNotes}小節・` : ''}タイミング${Object.keys(d.anchors).length}か所・小節線${nSys}段）。確かめて「保存」を押してください`);
@@ -1838,6 +1856,17 @@
   let nd = null;                 // { url, pristine: 元の notes.json, orig: 保存済みの状態, cur: 編集中, voices }
   let neVoice = 0, neMeasure = 1, neGrid = 2, neSel = null, neAdd = false, neUndo = [], neDrag = null;
   const notesLocalKey = () => 'acapera.notesEdit.' + (nd ? new URL(nd.url, location.href).pathname : '');
+  const audioModeLocalKey = () => 'acapera.audioMode.' + (nd ? new URL(nd.url, location.href).pathname : '');
+  // 「音源だけ元に戻す」の小節の違い: { 小節: true(元の録音) / false(楽譜どおり) }
+  function amDiff(a, b) { const o = {}; for (const m of new Set([...a, ...b])) if (a.has(m) !== b.has(m)) o[m] = b.has(m); return o; }
+  function amApply(set, diff) { for (const [m, on] of Object.entries(diff || {})) on ? set.add(+m) : set.delete(+m); }
+  // その小節の音符が元の楽譜から直されているか (どのパートか)
+  function measureEditedVoices(m) {
+    if (!nd || !nd.original) return [];
+    const a = (m - 1) * 16, b = m * 16;
+    const fr = arr => JSON.stringify((arr || []).filter(n => n[1] > a && n[0] < b).map(n => [Math.max(n[0], a), Math.min(n[1], b), n[2]]).sort((x, y) => x[0] - y[0]));
+    return nd.voices.filter(v => fr(nd.original[v]) !== fr(nd.cur[v]));
+  }
   function groupByMeasure(arr) {
     const g = new Map();
     for (const n of arr || []) { const m = Math.floor(n[0] / 16) + 1; if (!g.has(m)) g.set(m, []); g.get(m).push(n.slice()); }
@@ -1873,6 +1902,25 @@
     try { const r = await fetch(url + '?r=' + (d.rev || 0), { cache: 'no-cache' }); if (r.ok) j = await r.json(); } catch {}
     if (!j || scoreData !== d) return null;
     nd = { url, pristine: j, voices: Object.keys(j) };
+    // 元の音符 (直す前) と「音源だけ元に戻す」の小節
+    const rel = x => d.base + x.split('/').map(y => y === '..' ? y : encodeURIComponent(y)).join('/');
+    const getJ = async x => { try { const r = await fetch(rel(x) + '?r=' + Date.now(), { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch { return null; } };
+    const [jo, jm] = await Promise.all([d.notesOrig ? getJ(d.notesOrig) : null, d.audioMode ? getJ(d.audioMode) : null]);
+    if (scoreData !== d) return null;
+    nd.original = jo || cloneNotes(j);
+    nd.amPub = new Set((jm && jm.orig) || []);
+    nd.amSaved = new Set(nd.amPub);
+    if (STATIC) {
+      try {
+        const p = JSON.parse(localStorage.getItem(audioModeLocalKey()) || 'null');
+        if (p) {
+          for (const m of Object.keys(p)) if (nd.amPub.has(+m) === !!p[m]) delete p[m];   // GitHub に上がった分は控えから消す
+          if (Object.keys(p).length) { localStorage.setItem(audioModeLocalKey(), JSON.stringify(p)); amApply(nd.amSaved, p); }
+          else localStorage.removeItem(audioModeLocalKey());
+        }
+      } catch {}
+    }
+    nd.amCur = new Set(nd.amSaved);
     const base = cloneNotes(j);
     if (STATIC) {
       try {
@@ -1994,9 +2042,55 @@
     for (const b of el.noteTools.querySelectorAll('button')) if (b.dataset.a !== 'add') b.disabled = !neSel;
     el.noteAdd.classList.toggle('on', neAdd);
     el.noteUndo.disabled = !neUndo.length;
+    renderAudioChoice();
     drawNotes();
   }
   function neChanged() { renderEditLabels(); }
+  // ---- 直した小節の「音源」の選び方 ----
+  //   🎹 音源を楽譜と同じにする … 直した音符どおりのピアノっぽい音 (ふつう)
+  //   🔈 音源だけ元に戻す       … 楽譜は直したまま、練習音源は元の録音
+  //   ↩ どちらも元に戻す        … この小節の音符を全パート元に戻す (音源も元に戻る)
+  function renderAudioChoice() {
+    if (!nd || !nd.amCur) { el.nmAudio.classList.add('hidden'); return; }
+    const m = neMeasure, vs = measureEditedVoices(m), keep = nd.amCur.has(m);
+    if (!vs.length && !keep) { el.nmAudio.classList.add('hidden'); return; }
+    el.nmAudio.classList.remove('hidden');
+    const names = vs.map(v => NV_LABEL[v] || v).join('・');
+    const saved = nd.amSaved.has(m) === keep;
+    el.amHead.innerHTML = vs.length
+      ? `この小節は元の楽譜から直されています（${names}）<small>${keep ? '練習音源は元の録音のままです' : '練習音源は直した音符どおりの音になります'}${saved ? '' : '・保存すると反映'}</small>`
+      : `この小節の音符は元どおりです<small>音源の設定だけ残っています</small>`;
+    for (const b of el.amBtns.querySelectorAll('button')) {
+      b.classList.toggle('selected', (b.dataset.am === 'orig') === keep && b.dataset.am !== 'revert');
+      b.disabled = b.dataset.am === 'revert' && !vs.length;
+    }
+  }
+  function neUndoAll() { neUndo.push({ all: JSON.stringify(nd.cur), am: [...nd.amCur] }); if (neUndo.length > 100) neUndo.shift(); }
+  el.amBtns.onclick = e => {
+    const b = e.target.closest('button'); if (!b || !nd || !nd.amCur) return;
+    const m = neMeasure, a = b.dataset.am;
+    if (a === 'score' && nd.amCur.has(m)) { neUndoAll(); nd.amCur.delete(m); }
+    else if (a === 'orig' && !nd.amCur.has(m)) { neUndoAll(); nd.amCur.add(m); }
+    else if (a === 'revert') {
+      const vs = measureEditedVoices(m);
+      if (!vs.length || !confirm(`${m}小節目の音符を元の楽譜に戻しますか？（${vs.map(v => NV_LABEL[v] || v).join('・')}）`)) return;
+      neUndoAll();
+      const lo = (m - 1) * 16, hi = m * 16, patch = {};
+      for (const v of vs) patch[v] = { [m]: (nd.original[v] || []).filter(n => n[0] >= lo && n[0] < hi).map(n => n.slice()) };
+      applyNotesPatchLocal(nd.cur, patch);
+      // 前の小節から伸びてきていた元の音符も戻す
+      for (const v of vs) {
+        const on = (nd.original[v] || []).find(n => n[0] < lo && n[1] > lo);
+        if (!on) continue;
+        const cn = nd.cur[v].find(n => n[0] === on[0] && n[2] === on[2]);
+        if (cn && cn[1] < on[1] && !nd.cur[v].some(n => n !== cn && n[0] >= lo && n[0] < on[1])) cn[1] = on[1];
+      }
+      nd.amCur.delete(m);
+      neSel = null;
+      toast(`${m}小節目を元に戻しました。「保存」で反映されます`);
+    } else return;
+    renderNoteUI(); neChanged();
+  };
   function nePushUndo() { neUndo.push({ v: neVoice, json: JSON.stringify(nd.cur[nd.voices[neVoice]]) }); if (neUndo.length > 100) neUndo.shift(); }
   // 隣の音符 (重ならないように動かせる範囲)
   function neBounds(n) {
@@ -2053,6 +2147,7 @@
   el.gridSeg.onclick = e => { const b = e.target.closest('button'); if (b) { neGrid = +b.dataset.g; renderNoteUI(); } };
   el.noteUndo.onclick = () => {
     const u = neUndo.pop(); if (!u || !nd) return;
+    if (u.all) { nd.cur = JSON.parse(u.all); nd.amCur = new Set(u.am); neSel = null; renderNoteUI(); neChanged(); return; }
     nd.cur[nd.voices[u.v]] = JSON.parse(u.json); neVoice = u.v; neSel = null; renderNoteUI(); neChanged();
   };
   el.noteTools.onclick = e => {
@@ -2149,22 +2244,26 @@
     const payload = { song, anchors: d.anchors || {}, systems: [...editDirtyX.values()] };
     const ch = editChanges();
     el.editSave.disabled = true;
-    if (STATIC && nd && ch.notes) {
-      try { localStorage.setItem(notesLocalKey(), JSON.stringify(notesPatch(nd.pristine, nd.cur).patch)); } catch { toast('保存できませんでした'); renderEditLabels(); return; }
-      nd.orig = cloneNotes(nd.cur);
+    if (STATIC && nd && (ch.notes || ch.audio)) {
+      try {
+        localStorage.setItem(notesLocalKey(), JSON.stringify(notesPatch(nd.pristine, nd.cur).patch));
+        const am = amDiff(nd.amPub, nd.amCur);
+        if (Object.keys(am).length) localStorage.setItem(audioModeLocalKey(), JSON.stringify(am)); else localStorage.removeItem(audioModeLocalKey());
+      } catch { toast('保存できませんでした'); renderEditLabels(); return; }
+      nd.orig = cloneNotes(nd.cur); nd.amSaved = new Set(nd.amCur);
     }
-    if (!STATIC && nd && ch.notes) {
-      toast('楽譜を描き直しています…');
+    if (!STATIC && nd && (ch.notes || ch.audio)) {
+      toast(ch.notes ? '楽譜を描き直しています…' : '保存しています…');
       try {
         selfSavedAt = performance.now();
-        const r = await fetch('api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song, patch: notesPatch(nd.orig, nd.cur).patch }) });
+        const r = await fetch('api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song, patch: notesPatch(nd.orig, nd.cur).patch, audioOrig: amDiff(nd.amSaved, nd.amCur) }) });
         const j = await r.json();
         if (!j.ok) throw new Error(j.error);
-        nd.orig = cloneNotes(nd.cur); nd.pristine = cloneNotes(nd.cur);
+        nd.orig = cloneNotes(nd.cur); nd.pristine = cloneNotes(nd.cur); nd.amSaved = new Set(nd.amCur); nd.amPub = new Set(nd.amCur);
         if (j.rev) d.rev = j.rev;
         for (const pg of d.pages) if (pg.file && d.imgs[pg.file]) d.imgs[pg.file].src = pageUrl(d, pg.file);
         for (const st of strips) st.si = -1;
-        if (!ch.anchorsChanged && !ch.bars) { toast('保存しました。楽譜を描き直して、みんなにも反映しました'); renderEditLabels(); return; }
+        if (!ch.anchorsChanged && !ch.bars) { toast(`保存しました。${ch.notes ? '楽譜を描き直して、' : ''}みんなにも反映しました（練習音源は少しあとで変わります）`); renderEditLabels(); return; }
       } catch (e) { toast('音符を保存できませんでした（サーバーにつながっていますか？）'); renderEditLabels(); return; }
     }
     if (STATIC) {
@@ -2172,7 +2271,7 @@
       const sysMap = new Map(((prev && prev.systems) || []).map(x => [x.file + '#' + x.idx, x]));
       for (const x of payload.systems) sysMap.set(x.file + '#' + x.idx, x);
       try { localStorage.setItem(localEditKey(song), JSON.stringify({ anchors: payload.anchors, systems: [...sysMap.values()] })); } catch { toast('保存できませんでした'); renderEditLabels(); return; }
-      toast(nd && ch.notes ? 'このスマホに保存しました。楽譜の画像はアップロード後に描き直されます（それまでは編集画面で確認できます）' : 'このスマホに保存しました。みんなに入れるには「📤 送る」');
+      toast(nd && (ch.notes || ch.audio) ? 'このスマホに保存しました。楽譜の画像と練習音源はアップロード後に変わります（「📤 この修正を送る」で送ってください）' : 'このスマホに保存しました。みんなに入れるには「📤 送る」');
     } else {
       try {
         selfSavedAt = performance.now();

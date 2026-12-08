@@ -3297,5 +3297,7 @@
  "key": 4,
  "clefs": {
   "bass": "F"
- }
+ },
+ "notesOrig": "notes-orig.json",
+ "audioMode": "audio-mode.json"
 }

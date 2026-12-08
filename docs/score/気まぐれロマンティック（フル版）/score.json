@@ -1867,5 +1867,7 @@
   "3rd": "G8",
   "bass": "F"
  },
- "rev": 1796751713307
+ "rev": 1796752903852,
+ "notesOrig": "notes-orig.json",
+ "audioMode": "audio-mode.json"
 }

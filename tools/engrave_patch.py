@@ -1,7 +1,7 @@
 # 元の楽譜画像 (PDF から作ったもの) の、音符を直した小節だけを描き直す
 #   python3 tools/engrave_patch.py <notes.json> <出力フォルダ>
 # notes.json と同じフォルダの engrave.json に設定がある:
-#   src    … 元の状態 (pages/*.jpg, notes.json, textmask.json) のフォルダ
+#   src    … 元の画像 (pages/*.jpg) と textmask.json のフォルダ。元の音符は notes.json の隣の notes-orig.json
 #   voices … 上の五線から順にパート名 / clefs … パートごとの音部記号 (G / G8 / F) / key … ♯の数
 # 毎回「元の画像」から作り直すので、修正を元に戻せば画像も元に戻る
 import json, math, os, sys, shutil
@@ -13,7 +13,7 @@ CFG = json.load(open(os.path.join(DIR, 'engrave.json')))
 SRC = os.path.normpath(os.path.join(DIR, CFG['src']))
 SCORE = json.load(open(os.path.join(DIR, 'score.json')))
 CUR = json.load(open(NOTES))
-ORIG = json.load(open(os.path.join(SRC, 'notes.json')))
+ORIG = json.load(open(os.path.join(DIR, 'notes-orig.json')))   # 元の音符 (PDF から読んだまま)
 MASK = json.load(open(os.path.join(SRC, 'textmask.json')))
 VOICES = CFG['voices']
 CLEF = CFG['clefs']

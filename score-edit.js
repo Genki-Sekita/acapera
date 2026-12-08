@@ -3,6 +3,7 @@
 //   anchors  … タイミング (その曲の score.json だけ。丸ごと置き換え)
 //   systems  … 小節線の位置 (同じページ画像を使う全ての score.json に反映)
 //   notes    … 音符 (その小節で始まる音符を置き換え → tools/engrave.py か engrave_patch.py で楽譜画像を描き直す)
+//   audioOrig … { 小節: true/false } その小節の練習音源を元の録音にするか (false なら楽譜どおりの合成音)
 // 書き換える前のファイルは score-backups/ に残す (GitHub には上げない)
 const fs = require('fs');
 const path = require('path');
@@ -101,15 +102,46 @@ function applyNotesPatch(notes, patch) {
   }
   return n;
 }
-// 音符を直して楽譜画像を描き直す。1度に1つずつ
+// この notes.json を使う曲 (フル版・カット版)
+function songsUsingNotes(np) {
+  return allSongs().filter(s => {
+    const d = JSON.parse(fs.readFileSync(scoreJsonPath(s), 'utf8'));
+    return d.notes && path.normalize(path.join(SCORE_DIR, s, d.notes)) === np;
+  });
+}
+// 「音源だけ元に戻す」の小節 (audio-mode.json の orig) を書き換える。audioOrig = { 小節: true/false }。変わったら true
+function applyAudioMode(np, audioOrig) {
+  if (!audioOrig || typeof audioOrig !== 'object') return 0;
+  const mp = path.join(path.dirname(np), 'audio-mode.json');
+  let mode = { orig: [] }; try { mode = JSON.parse(fs.readFileSync(mp, 'utf8')); } catch {}
+  const set = new Set(mode.orig || []); let n = 0;
+  for (const [m, on] of Object.entries(audioOrig)) {
+    const mm = parseInt(m, 10); if (!(mm >= 1 && mm <= 9999)) continue;
+    if (!!on !== set.has(mm)) { n++; on ? set.add(mm) : set.delete(mm); }
+  }
+  if (n) fs.writeFileSync(mp, JSON.stringify({ orig: [...set].sort((a, b) => a - b) }) + '\n');
+  return n;
+}
+const runResynth = np => new Promise(res2 => execFile('python3', [path.join(ROOT, 'tools', 'resynth.py'), np], { timeout: 600000 }, err2 => {
+  if (err2) console.error('resynth failed:', err2.message);
+  res2(!err2);
+}));
+// 音符を直して楽譜画像を描き直し、練習音源も差し替える。1度に1つずつ
+//   audioOrig … { 小節: true } で「その小節の音源だけ元の録音に戻す」、false で「楽譜と同じ音にする」
+// 戻り値の audio は終わると true/false になる Promise (楽譜の描き直しより時間がかかるので別に待つ)
 let queue = Promise.resolve();
-function applyNotesEdit(song, patch) {
+function applyNotesEdit(song, patch, audioOrig) {
   const job = queue.then(() => new Promise((resolve, reject) => {
     const np = notesPathOf(song);
     if (!np) return reject(new Error('no notes: ' + song));
     const before = fs.readFileSync(np, 'utf8'), notes = JSON.parse(before);
     const n = applyNotesPatch(notes, patch);
-    if (!n || JSON.stringify(notes) === JSON.stringify(JSON.parse(before))) return resolve({ rev: null, updated: [], measures: 0, audio: Promise.resolve(false) });   // もう反映済み
+    const notesChanged = n > 0 && JSON.stringify(notes) !== JSON.stringify(JSON.parse(before));
+    const nAudio = applyAudioMode(np, audioOrig);
+    if (!notesChanged) {
+      if (!nAudio) return resolve({ rev: null, updated: [], measures: 0, audioModes: 0, audio: Promise.resolve(false) });   // もう反映済み
+      return resolve({ rev: null, updated: songsUsingNotes(np), measures: 0, audioModes: nAudio, audio: runResynth(np) });
+    }
     backup(np, 'notes__' + path.basename(path.dirname(np)));
     fs.writeFileSync(np, JSON.stringify(notes));
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acapera-'));
@@ -130,13 +162,7 @@ function applyNotesEdit(song, patch) {
         fs.writeFileSync(sj, JSON.stringify(d, null, 1) + '\n');
         updated.push(s);
       }
-      // 練習音源: 直した小節を合成音に差し替える (時間がかかるので最後に)
-      // audio は終わると true/false になる Promise (楽譜の描き直しより時間がかかるので別に待つ)
-      const audio = new Promise(res2 => execFile('python3', [path.join(ROOT, 'tools', 'resynth.py'), np], { timeout: 600000 }, err2 => {
-        if (err2) console.error('resynth failed:', err2.message);
-        res2(!err2);
-      }));
-      resolve({ rev, updated, measures: n, audio });
+      resolve({ rev, updated, measures: n, audioModes: nAudio, audio: runResynth(np) });
     });
   }));
   queue = job.then(r => r.audio).catch(() => {});   // 次の修正は音源の差し替えが終わってから
