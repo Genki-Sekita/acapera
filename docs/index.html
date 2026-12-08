@@ -322,6 +322,8 @@
 
 <div class="card">
   <div class="earRow"><span class="muted">聞く耳</span><div class="seg" id="earSeg"><button data-ear="L">左だけ</button><button data-ear="both">両耳</button><button data-ear="R">右だけ</button></div></div>
+  <div class="earRow syncOnly"><span class="muted">タイミング</span><div class="seg" id="adjSeg"><button data-d="-20">◀ 早める</button><button id="adjVal" disabled class="selected">±0ms</button><button data-d="20">遅らせる ▶</button></div></div>
+  <div class="hint syncOnly" style="margin:-6px 0 12px">このスマホだけ遅れて（早く）聞こえる時に。Bluetoothイヤホンは遅れやすいので「早める」を数回。</div>
   <div class="row syncOnly" style="justify-content:space-between;margin-bottom:6px"><span class="muted">あなた: <strong id="myNameLabel"></strong></span><button class="ghost" id="changeName">名前を変える</button></div>
   <details id="membersBox">
     <summary>参加者 <span id="memberCount"></span></summary>
@@ -409,15 +411,13 @@
   function onPong(msg) {
     const t1 = localNow();
     samples.push({ rtt: t1 - msg.t0, off: msg.serverTime - (msg.t0 + t1) / 2 });
-    if (samples.length > 20) samples.shift();
-    const sorted = [...samples].sort((a, b) => a.rtt - b.rtt).slice(0, Math.max(1, Math.floor(samples.length / 3)));
-    const newOffset = sorted.reduce((s, x) => s + x.off, 0) / sorted.length;
+    if (samples.length > 30) samples.shift();
+    // 往復が速かった (=道が空いていた) 回ほど正確なので、その上位だけで平均
+    const sorted = [...samples].sort((a, b) => a.rtt - b.rtt).slice(0, Math.max(1, Math.min(5, Math.floor(samples.length / 3))));
+    offset = sorted.reduce((s, x) => s + x.off, 0) / sorted.length;
     bestRtt = sorted[0].rtt;
-    const changed = Math.abs(newOffset - offset) > 2;
-    offset = newOffset;
     el.syncText.textContent = `同期 ±${Math.ceil(bestRtt / 2)}ms`;
     sendStatus();
-    if (changed && state.status === 'playing') resync();
   }
   function syncBurst(n = 8, gap = 120) {
     let i = 0;
@@ -430,7 +430,7 @@
   for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks','modeTabs','syncScoreSlot','soloScoreSlot','scoreBox','syncPlayer','songNote',
     'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
     'soloCard','soloState','soloTitle','soloSongRow','soloPartRow','rateBtn','ratePop','rateClose','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
-    'earSeg','members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffRateBtn','ffMarkBtn','ffZoomBtn','ffPanel','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
+    'earSeg','adjSeg','adjVal','members','memberCount','urlText','qr','scoreBox','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffRateBtn','ffMarkBtn','ffZoomBtn','ffPanel','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
 
   const isLeader = () => myId !== null && myId === leaderId;
   const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -576,6 +576,9 @@
 
   // ====== 聞く耳 (左だけ / 両耳 / 右だけ) ======
   // すべての音を 1ch にまとめてから、選んだ側のチャンネルにだけ流す
+  // タイミング補正 (ms, + = 遅らせる)。Bluetooth イヤホンなどで遅れて聞こえるスマホ用
+  let timingAdj = 0;
+  try { timingAdj = parseInt(localStorage.getItem('acapera.timingAdj')) || 0; } catch {}
   let ear = 'both';
   try { ear = localStorage.getItem('acapera.ear') || 'both'; } catch {}
   let earMono = null, earMerger = null, soloNode = null;
@@ -617,22 +620,48 @@
     const buf = await getBuffer(key, rate);
     if (state.status !== 'playing' || syncFile() !== key || syncRate() !== rate || state.startAt !== startAt) return;
     stopSync();
-    const ctxNow = ctx.currentTime;
-    let ctxStart = ctxNow + ((state.startAt - offset) - localNow()) / 1000 - (ctx.outputLatency || ctx.baseLatency || 0);
-    let pos = state.position;                       // 元の曲の秒数
-    if (ctxStart < ctxNow + 0.02) { pos += ((ctxNow + 0.02) - ctxStart) * rate; ctxStart = ctxNow + 0.02; }
-    const bufPos = pos / rate;                      // 変換済みバッファ上の秒数
-    if (bufPos >= buf.duration) return;
+    // 開始時刻: 「スピーカーから音が出る時刻」で全員そろえる
+    const oc = outClock(), soonC = ctx.currentTime + 0.03;
+    let startC = oc.c + ((state.startAt - offset + timingAdj) - oc.p) / 1000;
+    let bufPos = state.position / rate;             // 変換済みバッファ上の秒数
+    if (startC < soonC) { bufPos = targetPos(oc.p + (soonC - oc.c) * 1000) / rate; startC = soonC; }
+    if (bufPos >= buf.duration || bufPos < 0) return;
     source = ctx.createBufferSource();
     source.buffer = buf;
     source.connect(audioOut());
-    source.start(ctxStart, bufPos);
-    playingInfo = { key, ctxStart, position: pos, rate };
+    source.start(startC, bufPos);
+    playingInfo = { key, rate, anchorC: startC, anchorB: bufPos, pr: 1 };
+    driftErrs = [];
   }
-  function resync() {
-    if (state.status !== 'playing' || !playingInfo) return;
-    const actual = playingInfo.position + (ctx.currentTime - playingInfo.ctxStart) * playingInfo.rate;
-    if (Math.abs(expectedPosition() - actual) > 0.03) scheduleFromState();
+  // ctx の時刻 c と performance.now() の時刻 p の組 (c は今スピーカーから出ている音の時刻)
+  function outClock() {
+    if (ctx.getOutputTimestamp) {
+      const t = ctx.getOutputTimestamp();
+      if (t && t.contextTime > 0 && t.performanceTime > 0) return { c: t.contextTime, p: t.performanceTime };
+    }
+    return { c: ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0), p: localNow() };
+  }
+  // このスマホで、ローカル時刻 p に聞こえているべき曲の位置 (秒)
+  const targetPos = p => state.position + ((p - timingAdj + offset) - state.startAt) / 1000 * syncRate();
+  // ズレの見張り: 0.25秒ごとに実際の音の位置と比べ、少しのズレは速さを ±0.4% 以内でこっそり調整、大きいズレは鳴らし直す
+  let driftErrs = [], driftNow = 0, lastHard = 0;
+  window.__acaSync = () => ({ drift: Math.round(driftNow * 1000), pr: playingInfo && playingInfo.pr, offset: Math.round(offset), rtt: bestRtt, adj: timingAdj });
+  function driftCheck() {
+    if (!ctx || !source || !playingInfo || state.status !== 'playing' || ctx.state !== 'running') return;
+    const pi = playingInfo, oc = outClock();
+    if (oc.c < pi.anchorC + 0.1) return;
+    const b = pi.anchorB + (oc.c - pi.anchorC) * pi.pr;
+    const err = b * pi.rate - targetPos(oc.p);     // + = 進んでいる
+    driftErrs.push(err); if (driftErrs.length > 6) driftErrs.shift();
+    if (driftErrs.length < 4) return;
+    const med = [...driftErrs].sort((x, y) => x - y)[driftErrs.length >> 1];
+    driftNow = med;
+    if (Math.abs(med) > 0.06 && performance.now() - lastHard > 3000) { lastHard = performance.now(); scheduleFromState(); return; }
+    let pr = Math.abs(med) < 0.003 ? 1 : 1 - Math.max(-0.004, Math.min(0.004, med / 3));
+    if (Math.abs(pr - pi.pr) < 0.0002) return;
+    const now = ctx.currentTime;
+    pi.anchorB += (now - pi.anchorC) * pi.pr; pi.anchorC = now; pi.pr = pr;
+    source.playbackRate.setValueAtTime(pr, now);
   }
   function expectedPosition() {
     return state.status === 'playing' ? state.position + (serverNow() - state.startAt) / 1000 * syncRate() : state.position;
@@ -1654,13 +1683,22 @@
     routeSolo(); applyEar();
   };
   applyEar();
+  function renderAdj() { el.adjVal.textContent = timingAdj === 0 ? '±0ms' : (timingAdj < 0 ? `${-timingAdj}ms 早め` : `${timingAdj}ms 遅め`); }
+  el.adjSeg.onclick = e => {
+    const b = e.target.closest('button[data-d]'); if (!b) return;
+    timingAdj = Math.max(-400, Math.min(400, timingAdj + parseInt(b.dataset.d)));
+    try { localStorage.setItem('acapera.timingAdj', String(timingAdj)); } catch {}
+    renderAdj();
+    driftErrs = [];   // 再生中なら見張りが新しい補正値に合わせて直す
+  };
+  renderAdj();
 
   // ====== 起動 ======
   renderRate();
   el.urlText.textContent = location.href;
   try { new QRCode(el.qr, { text: location.href, width: 180, height: 180 }); } catch {}
   setView(STATIC ? 'solo' : view);
-  if (STATIC) startStatic(); else { connect(); setInterval(sendPing, 3000); setInterval(resync, 5000); }
+  if (STATIC) startStatic(); else { connect(); setInterval(sendPing, 2000); setInterval(driftCheck, 250); }
   tick();
 
   // ====== サーバーなしモード ======
