@@ -100,6 +100,78 @@ function sendFile(res, filePath, req) {
   });
 }
 
+// ====== 楽譜の編集 (アプリの編集モードから) ======
+// body: { song, anchors: { 小節番号: 秒 }, systems: [{ file, idx, x: [...] }] }
+// anchors はその曲の score.json だけ、小節線 (x) は同じページ画像を使う全ての score.json に反映する。
+// 書き換える前のファイルは score-backups/ に残す (GitHub 版には含めない)
+const BACKUP_DIR = path.join(__dirname, 'score-backups');
+function scoreJsonPath(song) {
+  const fp = path.normalize(path.join(SCORE_DIR, path.basename(song), 'score.json'));
+  return fp.startsWith(SCORE_DIR) && fs.existsSync(fp) ? fp : null;
+}
+function backupScore(fp, song) {
+  try {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    fs.copyFileSync(fp, path.join(BACKUP_DIR, `${song}__${ts}.json`));
+  } catch (e) { console.error(e); }
+}
+function saveScoreEdit(req, res) {
+  let body = '';
+  req.on('data', c => { body += c; if (body.length > 1e6) req.destroy(); });
+  req.on('end', () => {
+    const fail = (code, msg) => { res.writeHead(code, { 'Content-Type': MIME['.json'] }); res.end(JSON.stringify({ ok: false, error: msg })); };
+    let msg;
+    try { msg = JSON.parse(body); } catch { return fail(400, 'bad json'); }
+    const song = String(msg.song || '');
+    const fp = scoreJsonPath(song);
+    if (!fp) return fail(404, 'no score');
+    const changed = new Map();   // song -> data
+    const orig = new Map();      // song -> 読み込んだ時点の内容 (変わったかの判定用)
+    const load = s => {
+      if (!changed.has(s)) { const d = JSON.parse(fs.readFileSync(scoreJsonPath(s), 'utf8')); orig.set(s, JSON.stringify(d)); changed.set(s, d); }
+      return changed.get(s);
+    };
+    const main = load(song);
+    // タイミング
+    if (msg.anchors && typeof msg.anchors === 'object') {
+      const a = {};
+      for (const [m, t] of Object.entries(msg.anchors)) {
+        const mm = parseInt(m, 10), tt = Number(t);
+        if (mm >= 1 && mm <= (main.measures || 9999) && isFinite(tt) && tt >= 0) a[mm] = Math.round(tt * 1000) / 1000;
+      }
+      if (Object.keys(a).length) main.anchors = a; else delete main.anchors;
+    }
+    // 小節線: ページ画像の実際の場所で照合して、同じ画像を使う全曲へ
+    const pageAbs = (s, file) => path.normalize(path.join(SCORE_DIR, s, file));
+    const allSongs = fs.readdirSync(SCORE_DIR).filter(s => scoreJsonPath(s));
+    for (const e of (Array.isArray(msg.systems) ? msg.systems : [])) {
+      if (!Array.isArray(e.x) || !e.x.every(v => isFinite(v) && v >= 0 && v <= 1)) continue;
+      const xs = e.x.map(v => Math.round(v * 10000) / 10000);
+      const target = pageAbs(song, String(e.file || ''));
+      for (const s of allSongs) {
+        const d = load(s);
+        for (const pg of d.pages || []) {
+          if (!pg.file || pageAbs(s, pg.file) !== target) continue;
+          const sy = pg.systems && pg.systems[e.idx];
+          if (sy && sy.x.length === xs.length) sy.x = xs;
+        }
+      }
+    }
+    const updated = [];
+    for (const [s, d] of changed) {
+      const p2 = scoreJsonPath(s);
+      if (JSON.stringify(d) === orig.get(s)) continue;
+      backupScore(p2, s);
+      fs.writeFileSync(p2, JSON.stringify(d, null, 1) + '\n');
+      updated.push(s);
+    }
+    res.writeHead(200, { 'Content-Type': MIME['.json'] });
+    res.end(JSON.stringify({ ok: true, updated }));
+    if (updated.length) { console.log('score edited:', updated.join(', ')); broadcast({ type: 'scoreUpdated', songs: updated }); }
+  });
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = decodeURIComponent(url.pathname);
@@ -108,6 +180,7 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify(listSongs()));
     return;
   }
+  if (p === '/api/score' && req.method === 'POST') { saveScoreEdit(req, res); return; }
   if (p.startsWith('/audio/')) {
     const parts = p.slice('/audio/'.length).split('/').map(x => path.basename(x));
     const fp = parts.length === 2 ? audioPath(parts[0], parts[1]) : null;
