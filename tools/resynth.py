@@ -51,12 +51,13 @@ def measure_starts(d, seq):
 
 # ---- 合成 ----
 # ピアノっぽい音: 鳴った瞬間がはっきりして、だんだん弱くなる (長い音でも音程が聞こえるよう少し残す)
-PIANO_UP = [1, .55, .3, .18, .1, .06, .03]
-PIANO_LOW = [.8, 1, .6, .4, .25, .12, .06]     # 低い音は基音がスマホで聞こえにくいので倍音を強く
+# こもらないように高い倍音も残す (明るいピアノ・エレピの音)
+PIANO_UP = [1, .8, .6, .45, .35, .25, .18, .12, .08]
+PIANO_LOW = [.5, 1, .85, .7, .55, .4, .3, .2, .12]     # 低い音は基音がスマホで聞こえにくいので倍音を強く
 SYN_CACHE = {}
-def synth_voice(v, notes, t0, t1, tmap, sr):
+def synth_voice(v, notes, t0, t1, tmap, sr, own=False):
     """t0〜t1 秒のこのパートの音 (振幅 1 前後)。tmap(16分の位置) → 秒"""
-    ck = (v, t0, t1, sr)
+    ck = (v, t0, t1, sr, own)
     if ck in SYN_CACHE: return SYN_CACHE[ck]
     n = int((t1 - t0) * sr) + 1
     buf = array.array('d', bytes(8 * n))
@@ -65,7 +66,8 @@ def synth_voice(v, notes, t0, t1, tmap, sr):
         if te <= t0 or ts >= t1: continue
         f = 440 * 2 ** ((p - 69) / 12)
         amps = PIANO_UP if f > 180 else PIANO_LOW
-        hs = [(h, a, 1.2 + 0.9 * h, 0.2 / h) for h, a in enumerate(amps, 1) if h * f < sr / 2]
+        # 自分のパートは音を伸ばす (弱くならない) → 音程がわかりやすい
+        hs = [(h, a, 0.8 + 0.35 * h, (0.7 if h <= 4 else 0.45) if own else 0.2 / h) for h, a in enumerate(amps, 1) if h * f < min(sr / 2, 8000)]
         k0 = max(0, int((ts - t0) * sr)); k1 = min(n, int((te + 0.08 - t0) * sr))
         w = 2 * math.pi * f
         for k in range(k0, k1):
@@ -181,20 +183,22 @@ for song, d in songs_using():
                         for sw in d.get('partSwaps', []):
                             if sw['from'] <= mm <= sw['to'] and part in sw['map']: part = sw['map'][part]
                         own = d['staffParts'].get(part) == vi
-                    wgt = (1.0 if own else 0.14) if tv != "all" else 0.36   # 自分のパートをはっきり (ほかは約 -17dB)
-                    if v == 'bass': wgt *= 0.6 if tv == 'all' else 0.38
-                    vb = synth_voice(v, CUR.get(v, []), k0 / sr, k1 / sr, tm, sr)
+                    # 自分のパートをはっきり (ほかは約 -20dB)。ベースは低くて響きやすいので、自分のパート以外のときだけ少し下げる
+                    wgt = (1.0 if own else 0.10) if tv != 'all' else 0.36
+                    if v == 'bass' and not own: wgt *= 0.6
+                    vb = synth_voice(v, CUR.get(v, []), k0 / sr, k1 / sr, tm, sr, own)
                     for k in range(L): mix[k] += wgt * vb[k]
                 orig_rms = math.sqrt(sum(x[(k0 + k) * nch] ** 2 for k in range(0, L, 7)) / max(1, len(range(0, L, 7))))
                 syn_rms = math.sqrt(sum(mix[k] ** 2 for k in range(0, L, 7)) / max(1, len(range(0, L, 7))))
                 gain = (orig_rms * 0.85 / syn_rms) if syn_rms > 1e-6 else 0.0
+                hpg = 1.0 if tv == "all" else 0.45   # 元の録音の高い音 (ボイパなど) はパートのトラックでは控えめに
                 XF = int(0.04 * sr); pre = int(0.1 * sr)
                 for c in range(nch):
                     a = max(0, k0 - pre)
                     seg = [float(x[k * nch + c]) for k in range(a, k1)]
                     hp = highpass(seg, sr)[k0 - a:]
                     for k in range(L):
-                        new = mix[k] * gain + hp[k]
+                        new = mix[k] * gain + hp[k] * hpg
                         g = min(1.0, k / XF, (L - k) / XF)        # 前後 40ms でつなぐ
                         j = (k0 + k) * nch + c
                         x[j] = int(max(-32768, min(32767, x[j] * (1 - g) + new * g)))

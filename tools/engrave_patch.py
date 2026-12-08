@@ -274,7 +274,9 @@ for pi, pg_meta in enumerate(SCORE['pages']):
         shutil.copyfile(src_img, os.path.join(OUT, 'pages', fname)); continue
     im = Image.open(src_img).convert('RGB'); W, H = im.size
     gray = im.convert('L'); gp = gray.load()
-    masks = MASK.get(str(pi + 1), [])
+    # 消さない所 (歌詞などの文字) と、グリッサンド (直した小節に触れていたら丸ごと消す)
+    masks = (MASK.get('keep', MASK) if isinstance(MASK.get('keep'), dict) else MASK).get(str(pi + 1), [])
+    glisses = MASK.get('gliss', {}).get(str(pi + 1), []) if isinstance(MASK.get('gliss'), dict) else []
     layer = Layer(W, H)
     erase = Image.new('L', (W, H), 0); ep = erase.load()
     fill = Image.new('L', (W, H), 255); fp = fill.load()
@@ -289,14 +291,30 @@ for pi, pg_meta in enumerate(SCORE['pages']):
         x0 = bl[1] + 1 if bl else int(xl) + 1
         x1 = br[0] - 1 if br else int(xr) - 1
         y0 = int(top - 3.0 * SP); y1 = int(bot + 3.6 * SP)
-        # 行ごとの「何もない所」の色 (五線の線は残る)
+        # 行ごとの「何もない所」の色: 五線の5本の線の行だけ元の色 (中央値)、ほかは白
+        # (加線が小節いっぱいに並んでいても線として残さない)
+        lines_y = [top + k * SP for k in range(5)]
+        rowbase = {}
+        for y in range(y0, y1 + 1):
+            if min(abs(y - ly) for ly in lines_y) <= 1.2:
+                # 音符・連桁は線より暗いので、明るい方 (95%) を線の色にする
+                row = sorted(gp[x, y] for x in range(x0, x1 + 1)); rowbase[y] = row[int(len(row) * 0.95)]
+            else: rowbase[y] = 255
         mb = [m for m in masks if m[2] >= x0 and m[0] <= x1 and m[3] >= y0 and m[1] <= y1]
         for y in range(y0, y1 + 1):
-            row = sorted(gp[x, y] for x in range(x0, x1 + 1))
-            base = row[len(row) // 2]
+            base = rowbase[y]
             for x in range(x0, x1 + 1):
                 if any(m[0] <= x <= m[2] and m[1] <= y <= m[3] for m in mb): continue
                 ep[x, y] = 255; fp[x, y] = base
+        # グリッサンド: この小節の範囲に触れていたら、前の小節にはみ出した部分も含めて消す (小節線は残す)
+        bars_x = set(range(bl[0], bl[1] + 1)) if bl else set()
+        if br: bars_x |= set(range(br[0], br[1] + 1))
+        for g in glisses:
+            if g[2] < x0 or g[0] > x1 or g[3] < y0 or g[1] > y1: continue
+            for y in range(max(0, int(g[1])), min(H, int(g[3]) + 1)):
+                for x in range(max(0, int(g[0])), min(W, int(g[2]) + 1)):
+                    if x in bars_x: continue
+                    ep[x, y] = 255; fp[x, y] = rowbase.get(y, 255)
         tie_in = mi > 0 and ev_all[mi - 1][-1][3] and ev_all[mi - 1][-1][2] == next((e[2] for e in ev_all[mi] if e[2] is not None), None)
         draw_measure(layer, ev_all[mi], v, top, x0, x1, tie_in)
     base_rgb = Image.merge('RGB', [fill] * 3)
