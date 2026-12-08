@@ -1563,8 +1563,15 @@
   function applyLocalEdit(song, d) {
     let e = null; try { e = JSON.parse(localStorage.getItem(localEditKey(song)) || 'null'); } catch {}
     if (!e) return;
+    // GitHub に上がった (元の楽譜と同じになった) 分は、このスマホの控えから消す
+    if (e.anchors && JSON.stringify(e.anchors) === JSON.stringify(d.anchors || {})) delete e.anchors;
+    e.systems = (e.systems || []).filter(x => {
+      const pg = d.pages.find(p => p.file === x.file), sy = pg && pg.systems[x.idx];
+      return sy && JSON.stringify(sy.x) !== JSON.stringify(x.x);
+    });
+    try { if (!e.anchors && !e.systems.length) localStorage.removeItem(localEditKey(song)); else localStorage.setItem(localEditKey(song), JSON.stringify(e)); } catch {}
     if (e.anchors) d.anchors = e.anchors;
-    for (const x of (e.systems || [])) {
+    for (const x of e.systems) {
       const pg = d.pages.find(p => p.file === x.file), sy = pg && pg.systems[x.idx];
       if (sy && sy.x.length === x.x.length) sy.x = x.x;
     }
@@ -1628,7 +1635,7 @@
     editDirtyX = new Map(); editSel = null; editCurSi = -1;
     el.editSong.textContent = scoreSong;
     el.editSave.textContent = STATIC ? 'このスマホに保存' : '保存（みんなに反映）';
-    el.editNote.textContent = STATIC ? 'この版（GitHub）では、直した楽譜はこのスマホだけに保存されます。みんなの楽譜にも入れたいときは「📤 この修正を送る」で、サーバー版を開いている人に送ってください。' : '保存すると、つながっている全員の楽譜が直ります（元の楽譜はパソコンに控えが残ります）。';
+    el.editNote.textContent = STATIC ? '直した楽譜はまずこのスマホに保存されます。みんなの楽譜に入れるには「📤 この修正を送る」で、出てきたメッセージをアップロード係に送ってください。アップロードされると、このスマホの控えは自動で片付きます。' : '保存すると、つながっている全員の楽譜が直ります（元の楽譜はパソコンに控えが残ります）。';
     el.editPanel.classList.remove('hidden');
     el.editExport.classList.toggle('hidden', !STATIC);
     const hasNotes = !!scoreData.notes;
@@ -1692,7 +1699,7 @@
     if (!scoreData) return;
     const p = currentEditPayload();
     if (!Object.keys(p.anchors).length && !p.systems.length && !p.notes) { toast('送る修正がありません'); return; }
-    const text = `AcaPera「${p.song}」の楽譜の修正です。\nサーバー版のURLを開いて「✏️ 直す」→「📥 送られた修正を取り込む」に、このメッセージを丸ごと貼り付けてください。\n${encEdit(p)}`;
+    const text = `AcaPera「${p.song}」の楽譜の修正です。\nこのメッセージを丸ごとアップロード係に送ると、みんなの楽譜（GitHub）に反映されます。\n${encEdit(p)}`;
     try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(text); toast('コピーしました。LINEなどに貼り付けて送ってください'); }
     catch { prompt('この文章をコピーして送ってください', text); }
@@ -1849,7 +1856,21 @@
     if (!j || scoreData !== d) return null;
     nd = { url, pristine: j, voices: Object.keys(j) };
     const base = cloneNotes(j);
-    if (STATIC) { try { const p = JSON.parse(localStorage.getItem(notesLocalKey()) || 'null'); if (p) applyNotesPatchLocal(base, p); } catch {} }
+    if (STATIC) {
+      try {
+        const p = JSON.parse(localStorage.getItem(notesLocalKey()) || 'null');
+        if (p) {
+          // GitHub に上がった小節 (元の楽譜と同じ) は控えから消す
+          for (const [v, byM] of Object.entries(p)) {
+            const gp = groupByMeasure(j[v]);
+            for (const m of Object.keys(byM)) if (JSON.stringify(gp.get(+m) || []) === JSON.stringify(byM[m])) delete byM[m];
+            if (!Object.keys(byM).length) delete p[v];
+          }
+          if (Object.keys(p).length) { localStorage.setItem(notesLocalKey(), JSON.stringify(p)); applyNotesPatchLocal(base, p); }
+          else localStorage.removeItem(notesLocalKey());
+        }
+      } catch {}
+    }
     nd.orig = base; nd.cur = cloneNotes(base);
     const k = myStaff(); neVoice = k >= 0 && k < nd.voices.length ? k : 0;
     neUndo = []; neSel = null;
@@ -2102,7 +2123,7 @@
         const j = await r.json();
         if (!j.ok) throw new Error(j.error);
         nd.orig = cloneNotes(nd.cur); nd.pristine = cloneNotes(nd.cur);
-        d.rev = j.rev;
+        if (j.rev) d.rev = j.rev;
         for (const pg of d.pages) if (pg.file && d.imgs[pg.file]) d.imgs[pg.file].src = pageUrl(d, pg.file);
         for (const st of strips) st.si = -1;
         if (!ch.anchorsChanged && !ch.bars) { toast('保存しました。楽譜を描き直して、みんなにも反映しました'); renderEditLabels(); return; }
@@ -2113,7 +2134,7 @@
       const sysMap = new Map(((prev && prev.systems) || []).map(x => [x.file + '#' + x.idx, x]));
       for (const x of payload.systems) sysMap.set(x.file + '#' + x.idx, x);
       try { localStorage.setItem(localEditKey(song), JSON.stringify({ anchors: payload.anchors, systems: [...sysMap.values()] })); } catch { toast('保存できませんでした'); renderEditLabels(); return; }
-      toast(nd && ch.notes ? 'このスマホに保存しました（楽譜の画像は描き直せないので、直した音符はこの編集画面で見られます）' : 'このスマホに保存しました');
+      toast(nd && ch.notes ? 'このスマホに保存しました。楽譜の画像はアップロード後に描き直されます（それまでは編集画面で確認できます）' : 'このスマホに保存しました。みんなに入れるには「📤 送る」');
     } else {
       try {
         selfSavedAt = performance.now();

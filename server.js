@@ -100,84 +100,8 @@ function sendFile(res, filePath, req) {
   });
 }
 
-// ====== 楽譜の編集 (アプリの編集モードから) ======
-// body: { song, anchors: { 小節番号: 秒 }, systems: [{ file, idx, x: [...] }] }
-// anchors はその曲の score.json だけ、小節線 (x) は同じページ画像を使う全ての score.json に反映する。
-// 書き換える前のファイルは score-backups/ に残す (GitHub 版には含めない)
-const BACKUP_DIR = path.join(__dirname, 'score-backups');
-function scoreJsonPath(song) {
-  const fp = path.normalize(path.join(SCORE_DIR, path.basename(song), 'score.json'));
-  return fp.startsWith(SCORE_DIR) && fs.existsSync(fp) ? fp : null;
-}
-function backupScore(fp, song) {
-  try {
-    fs.mkdirSync(BACKUP_DIR, { recursive: true });
-    const ts = new Date().toISOString().replace(/[:.]/g, '-');
-    fs.copyFileSync(fp, path.join(BACKUP_DIR, `${song}__${ts}.json`));
-  } catch (e) { console.error(e); }
-}
-function saveScoreEdit(req, res) {
-  let body = '';
-  req.on('data', c => { body += c; if (body.length > 1e6) req.destroy(); });
-  req.on('end', () => {
-    const fail = (code, msg) => { res.writeHead(code, { 'Content-Type': MIME['.json'] }); res.end(JSON.stringify({ ok: false, error: msg })); };
-    let msg;
-    try { msg = JSON.parse(body); } catch { return fail(400, 'bad json'); }
-    const song = String(msg.song || '');
-    const fp = scoreJsonPath(song);
-    if (!fp) return fail(404, 'no score');
-    const changed = new Map();   // song -> data
-    const orig = new Map();      // song -> 読み込んだ時点の内容 (変わったかの判定用)
-    const load = s => {
-      if (!changed.has(s)) { const d = JSON.parse(fs.readFileSync(scoreJsonPath(s), 'utf8')); orig.set(s, JSON.stringify(d)); changed.set(s, d); }
-      return changed.get(s);
-    };
-    const main = load(song);
-    // タイミング
-    if (msg.anchors && typeof msg.anchors === 'object') {
-      const a = {};
-      for (const [m, t] of Object.entries(msg.anchors)) {
-        const mm = parseInt(m, 10), tt = Number(t);
-        if (mm >= 1 && mm <= (main.measures || 9999) && isFinite(tt) && tt >= 0) a[mm] = Math.round(tt * 1000) / 1000;
-      }
-      if (Object.keys(a).length) main.anchors = a; else delete main.anchors;
-    }
-    // 小節線: ページ画像の実際の場所で照合して、同じ画像を使う全曲へ
-    const pageAbs = (s, file) => path.normalize(path.join(SCORE_DIR, s, file));
-    const allSongs = fs.readdirSync(SCORE_DIR).filter(s => scoreJsonPath(s));
-    for (const e of (Array.isArray(msg.systems) ? msg.systems : [])) {
-      if (!Array.isArray(e.x) || !e.x.every(v => isFinite(v) && v >= 0 && v <= 1)) continue;
-      const xs = e.x.map(v => Math.round(v * 10000) / 10000);
-      const target = pageAbs(song, String(e.file || ''));
-      for (const s of allSongs) {
-        const d = load(s);
-        for (const pg of d.pages || []) {
-          if (!pg.file || pageAbs(s, pg.file) !== target) continue;
-          const sy = pg.systems && pg.systems[e.idx];
-          if (sy && sy.x.length === xs.length) sy.x = xs;
-        }
-      }
-    }
-    const updated = [];
-    for (const [s, d] of changed) {
-      const p2 = scoreJsonPath(s);
-      if (JSON.stringify(d) === orig.get(s)) continue;
-      backupScore(p2, s);
-      fs.writeFileSync(p2, JSON.stringify(d, null, 1) + '\n');
-      updated.push(s);
-    }
-    res.writeHead(200, { 'Content-Type': MIME['.json'] });
-    res.end(JSON.stringify({ ok: true, updated }));
-    if (updated.length) { console.log('score edited:', updated.join(', ')); broadcast({ type: 'scoreUpdated', songs: updated }); }
-  });
-}
-
-// ====== 音符の編集 (音符データがある曲だけ。今はハナミズキ) ======
-// body: { song, patch: { パート: { 小節番号: [[開始, 終了, 音高], ...] } } }
-//   その小節で始まる音符を、送られてきたものに置き換える (開始・終了は曲頭からの16分音符の数)
-// 保存したら tools/engrave.py で楽譜画像を描き直し、同じ画像を使う曲の score.json の rev を上げて全員に知らせる
-const { execFile } = require('child_process');
-let notesQueue = Promise.resolve();
+// ====== 楽譜の編集 (アプリの編集モードから)。中身は score-edit.js ======
+const scoreEdit = require('./score-edit');
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let body = '';
@@ -185,75 +109,24 @@ function readBody(req) {
     req.on('end', () => resolve(body)); req.on('error', reject);
   });
 }
-function notesPathOf(song) {
-  const sj = scoreJsonPath(song); if (!sj) return null;
-  const d = JSON.parse(fs.readFileSync(sj, 'utf8'));
-  if (!d.notes) return null;
-  const np = path.normalize(path.join(path.dirname(sj), d.notes));
-  return np.startsWith(SCORE_DIR) && fs.existsSync(np) ? np : null;
+const replyJson = (res, code, obj) => { res.writeHead(code, { 'Content-Type': MIME['.json'] }); res.end(JSON.stringify(obj)); };
+// タイミング・小節線: body { song, anchors, systems }
+async function saveScoreEdit(req, res) {
+  try {
+    const msg = JSON.parse(await readBody(req));
+    const updated = scoreEdit.applyScoreEdit(msg);
+    replyJson(res, 200, { ok: true, updated });
+    if (updated.length) { console.log('score edited:', updated.join(', ')); broadcast({ type: 'scoreUpdated', songs: updated }); }
+  } catch (e) { replyJson(res, 400, { ok: false, error: String(e.message || e) }); }
 }
-function applyNotesPatch(notes, patch) {
-  for (const [voice, byMeasure] of Object.entries(patch || {})) {
-    if (!Array.isArray(notes[voice]) || !byMeasure || typeof byMeasure !== 'object') continue;
-    for (const [mStr, list] of Object.entries(byMeasure)) {
-      const m = parseInt(mStr, 10); if (!(m >= 1)) continue;
-      const a = (m - 1) * 16, b = m * 16;
-      notes[voice] = notes[voice].filter(([s0]) => s0 < a || s0 >= b);
-      for (const n of (Array.isArray(list) ? list : [])) {
-        const [s0, e0, mi] = n.map(Number);
-        if (![s0, e0, mi].every(Number.isInteger) || s0 < a || s0 >= b || e0 <= s0 || e0 - s0 > 256 || mi < 21 || mi > 108) continue;
-        notes[voice].push([s0, e0, mi]);
-      }
-    }
-    // 1つのパートは同時に1音: 重なったら前の音を短くする
-    const arr = notes[voice].sort((x, y) => x[0] - y[0]), out = [];
-    for (const n of arr) {
-      const prev = out[out.length - 1];
-      if (prev && prev[0] === n[0]) { out[out.length - 1] = n; continue; }
-      if (prev && prev[1] > n[0]) prev[1] = n[0];
-      out.push(n);
-    }
-    notes[voice] = out;
-  }
-}
+// 音符: body { song, patch }。楽譜画像を描き直してから返す
 async function saveNotesEdit(req, res) {
-  const reply = (code, obj) => { res.writeHead(code, { 'Content-Type': MIME['.json'] }); res.end(JSON.stringify(obj)); };
-  let msg;
-  try { msg = JSON.parse(await readBody(req)); } catch { return reply(400, { ok: false, error: 'bad json' }); }
-  const np = notesPathOf(String(msg.song || ''));
-  if (!np) return reply(404, { ok: false, error: 'no notes' });
-  const job = notesQueue.then(() => new Promise(resolve => {
-    try {
-      const notes = JSON.parse(fs.readFileSync(np, 'utf8'));
-      applyNotesPatch(notes, msg.patch);
-      fs.mkdirSync(BACKUP_DIR, { recursive: true });
-      fs.copyFileSync(np, path.join(BACKUP_DIR, `notes__${path.basename(path.dirname(np))}__${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
-      fs.writeFileSync(np, JSON.stringify(notes));
-      const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'acapera-'));
-      execFile('python3', [path.join(__dirname, 'tools', 'engrave.py'), np, tmp], { timeout: 60000 }, err => {
-        if (err) { console.error('engrave failed', err); resolve({ ok: false, error: 'engrave failed' }); return; }
-        const pagesDir = path.join(path.dirname(np), 'pages');
-        for (const f of fs.readdirSync(path.join(tmp, 'pages'))) fs.copyFileSync(path.join(tmp, 'pages', f), path.join(pagesDir, f));
-        fs.rmSync(tmp, { recursive: true, force: true });
-        // この画像を使う曲の rev を上げる (スマホに残った古い画像を使わせない)
-        const rev = Date.now(), updated = [];
-        for (const s of fs.readdirSync(SCORE_DIR)) {
-          const sj = scoreJsonPath(s); if (!sj) continue;
-          const d = JSON.parse(fs.readFileSync(sj, 'utf8'));
-          if (!(d.pages || []).some(pg => pg.file && path.normalize(path.join(SCORE_DIR, s, pg.file)).startsWith(pagesDir + path.sep))) continue;
-          d.rev = rev;
-          fs.writeFileSync(sj, JSON.stringify(d, null, 1) + '\n');
-          updated.push(s);
-        }
-        console.log('notes edited:', updated.join(', '));
-        broadcast({ type: 'scoreUpdated', songs: updated });
-        resolve({ ok: true, rev, updated });
-      });
-    } catch (e) { console.error(e); resolve({ ok: false, error: String(e.message || e) }); }
-  }));
-  notesQueue = job.catch(() => {});
-  const r = await job;
-  reply(r.ok ? 200 : 500, r);
+  try {
+    const msg = JSON.parse(await readBody(req));
+    const r = await scoreEdit.applyNotesEdit(String(msg.song || ''), msg.patch);
+    replyJson(res, 200, { ok: true, ...r });
+    if (r.updated.length) { console.log('notes edited:', r.updated.join(', ')); broadcast({ type: 'scoreUpdated', songs: r.updated }); }
+  } catch (e) { console.error(e); replyJson(res, 500, { ok: false, error: String(e.message || e) }); }
 }
 
 const server = http.createServer((req, res) => {
