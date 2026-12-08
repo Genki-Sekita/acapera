@@ -115,6 +115,18 @@
   .editFoot .ghost { margin-left: auto; }
   .editFoot .primary { padding: 10px 18px; font-size: 15px; }
   .editFoot .primary:disabled { opacity: .4; }
+  .nvParts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .nvParts button { padding: 7px 11px; font-size: 13px; border-radius: 999px; background: var(--card2); }
+  .nvParts button.selected { background: var(--accent); color: #fff; }
+  .noteBox { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  #noteCanvas { display: block; width: 100%; touch-action: none; }
+  .noteTools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .noteTools button { padding: 10px 0; font-size: 13px; }
+  .noteTools button.on { background: var(--accent); color: #fff; }
+  .noteTools button:disabled { opacity: .35; }
+  .gridLbl { font-size: 12px; align-self: center; }
+  .gridSeg { flex: 1 1 auto; }
+  .gridSeg button { padding: 7px 4px; font-size: 13px; }
   .barLayer { position: absolute; inset: 0; pointer-events: none; }
   .barHandle { position: absolute; top: 0; bottom: 0; width: 28px; margin-left: -14px; pointer-events: auto; touch-action: none; cursor: ew-resize; }
   .barHandle::before { content: ''; position: absolute; left: 13px; top: 0; bottom: 0; width: 2px; background: rgba(240,88,142,.9); }
@@ -319,7 +331,19 @@
     <div class="muted scorePos" id="scorePos">—</div>
     <div id="editPanel" class="editPanel hidden">
       <div class="editHead"><strong>✏️ 楽譜を直す</strong><span class="muted" id="editSong"></span><button id="editClose" class="ghost">終わる</button></div>
-      <div class="seg" id="editTabs"><button data-t="time">⏱ タイミング</button><button data-t="bars">┃ 小節線の位置</button></div>
+      <div class="seg" id="editTabs"><button data-t="notes" id="tabNotes">♪ 音符</button><button data-t="time">⏱ タイミング</button><button data-t="bars">┃ 小節線</button></div>
+      <div id="editNotes" class="editBody hidden">
+        <div class="nvParts" id="nvParts"></div>
+        <div class="editSel"><button id="nmPrev">◀</button><div id="nmLabel">—</div><button id="nmNext">▶</button></div>
+        <div class="noteBox"><canvas id="noteCanvas"></canvas></div>
+        <div class="hint" id="noteHint">音符をタップして選ぶ → そのままドラッグで移動（上下で音の高さ・左右で位置）。選んだ音符の右端の●をドラッグすると長さが変わります。</div>
+        <div class="noteTools" id="noteTools">
+          <button data-a="up">♯ 半音上</button><button data-a="down">♭ 半音下</button><button data-a="left">◀ 前へ</button><button data-a="right">後ろへ ▶</button>
+          <button data-a="shorter">短く</button><button data-a="longer">長く</button><button data-a="del">🗑 消す</button><button data-a="add" id="noteAdd">＋ 追加</button>
+        </div>
+        <div class="editRow"><span class="muted gridLbl">動かす単位</span><span class="seg gridSeg" id="gridSeg"><button data-g="1">16分</button><button data-g="2">8分</button><button data-g="4">4分</button></span><button id="noteUndo">↶ 戻す</button></div>
+        <div class="editRow"><button id="notePlaySynth">♪ 直した音で鳴らす</button><button id="notePlayOrig">▶ 原曲で聞く</button></div>
+      </div>
       <div id="editTime" class="editBody">
         <div class="hint">再生しながら、小節の<b>1拍目</b>でボタンを押すと、いちばん近い小節の頭がそこに合います。ずれている所だけ押せばOK（前後は自動でなめらかにつながります）。</div>
         <button id="tapHere" class="tapHere">🎯 ここが小節の頭！</button>
@@ -482,7 +506,7 @@
   for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks','modeTabs','syncScoreSlot','soloScoreSlot','scoreBox','syncPlayer','songNote',
     'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
     'soloCard','soloState','soloTitle','soloSongRow','soloPartRow','rateBtn','ratePop','rateClose','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
-    'earSeg','adjSeg','adjVal','members','memberCount','urlText','qr','scoreBox','editBtn','editPanel','editSong','editClose','editTabs','editTime','editBars','tapHere','selPrev','selNext','selLabel','selPlay','selNow','selClear','sysPrev','sysNext','sysLabel','editStatus','editUndo','editSave','editNote','editExport','editImport','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffRateBtn','ffMarkBtn','ffZoomBtn','ffPanel','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
+    'earSeg','adjSeg','adjVal','members','memberCount','urlText','qr','scoreBox','editBtn','editPanel','editSong','editClose','editTabs','editTime','editBars','tapHere','selPrev','selNext','selLabel','selPlay','selNow','selClear','sysPrev','sysNext','sysLabel','editStatus','editUndo','editSave','editNote','editExport','editImport','tabNotes','editNotes','nvParts','nmPrev','nmNext','nmLabel','noteCanvas','noteHint','noteTools','noteAdd','gridSeg','noteUndo','notePlaySynth','notePlayOrig','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffRateBtn','ffMarkBtn','ffZoomBtn','ffPanel','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
 
   const isLeader = () => myId !== null && myId === leaderId;
   const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -1013,12 +1037,14 @@
       for (const pg of d.pages) for (const sy of pg.systems) d.sys.push({ pg, sy });
       // 画像を先読み (一度読めばスマホに保存される)
       d.imgs = {};
-      for (const pg of d.pages) if (pg.file) { const im = new Image(); im.src = d.base + pg.file; d.imgs[pg.file] = im; }
+      for (const pg of d.pages) if (pg.file) { const im = new Image(); im.src = pageUrl(d, pg.file); d.imgs[pg.file] = im; }
       buildFlow(d);
     }
     scores.set(song, d);
     return d;
   }
+  // 楽譜画像の URL。音符を直して描き直すと rev が変わるので、古い画像を使わない
+  const pageUrl = (d, f) => d.base + f + (d.rev ? '?r=' + d.rev : '');
   const sysIndexOf = m => scoreData.sys.findIndex(({ sy }) => m >= sy.from && m <= sy.to);
   function makeStrip(cls) {
     const div = document.createElement('div');
@@ -1043,7 +1069,7 @@
       if (k < 0) return;
       const t = measureToTime(sy.from + k);
       scSeek(t);
-      if (editing) selectMeasure(sy.from + k);
+      if (editing) { selectMeasure(sy.from + k); neGoto(sy.from + k); }
     });
     return st;
   }
@@ -1105,7 +1131,7 @@
     st.div.style.aspectRatio = `${pg.w} / ${Math.round(pg.h * (c.bottom - c.top))}`;
     if (pg.file) {
       st.img.style.display = ''; st.miss.style.display = 'none';
-      st.img.src = scoreData.base + pg.file;
+      st.img.src = pageUrl(scoreData, pg.file);
       // 画像の高さに対する割合でずらす
       st.img.style.transform = `translateY(${-c.top * 100}%)`;
     } else {
@@ -1554,16 +1580,19 @@
   function editChanges() {
     const a = JSON.stringify(scoreData && scoreData.anchors || {}) !== editAnchorsOrig;
     const n = Object.keys(scoreData && scoreData.anchors || {}).length;
-    return { any: a || editDirtyX.size > 0, anchorsChanged: a, bars: editDirtyX.size, n };
+    const notes = nd ? notesPatch(nd.orig, nd.cur).n : 0;
+    return { any: a || editDirtyX.size > 0 || notes > 0, anchorsChanged: a, bars: editDirtyX.size, n, notes };
   }
   function renderEditLabels() {
     if (!editing || !scoreData) return;
     const c = editChanges();
-    el.editStatus.textContent = c.any ? `未保存の変更あり（タイミング${c.anchorsChanged ? '✓' : '—'}・小節線${c.bars}段）` : (c.n ? `タイミング調整 ${c.n}か所` : '変更なし');
+    el.editStatus.textContent = c.any ? `未保存の変更あり（${nd ? `音符${c.notes}小節・` : ''}タイミング${c.anchorsChanged ? '✓' : '—'}・小節線${c.bars}段）` : (c.n ? `タイミング調整 ${c.n}か所` : '変更なし');
     el.editSave.disabled = !c.any; el.editUndo.disabled = !c.any;
     for (const b of el.editTabs.querySelectorAll('button')) b.classList.toggle('selected', b.dataset.t === editTabSel);
     el.editTime.classList.toggle('hidden', editTabSel !== 'time');
     el.editBars.classList.toggle('hidden', editTabSel !== 'bars');
+    el.editNotes.classList.toggle('hidden', editTabSel !== 'notes');
+    if (editTabSel === 'notes') renderNoteUI();
     if (editSel != null) {
       const t = measureStartAbs(editSel), pinned = scoreData.anchors && scoreData.anchors[editSel] != null;
       el.selLabel.innerHTML = `${editSel}小節目の頭 <small>${t == null ? '' : fmt2(t + scoreOffset())}${pinned ? '・合わせ済み 📌' : '・自動'}</small>`;
@@ -1602,13 +1631,21 @@
     el.editNote.textContent = STATIC ? 'この版（GitHub）では、直した楽譜はこのスマホだけに保存されます。みんなの楽譜にも入れたいときは「📤 この修正を送る」で、サーバー版を開いている人に送ってください。' : '保存すると、つながっている全員の楽譜が直ります（元の楽譜はパソコンに控えが残ります）。';
     el.editPanel.classList.remove('hidden');
     el.editExport.classList.toggle('hidden', !STATIC);
+    const hasNotes = !!scoreData.notes;
+    el.tabNotes.classList.toggle('hidden', !hasNotes);
+    nd = null;
+    if (hasNotes) {
+      const d0 = scoreData;
+      loadNotes().then(x => { if (x && editing && scoreData === d0) { neGoto(curMeasure()); renderEditLabels(); } });
+      if (editTabSel !== 'bars') editTabSel = 'notes';
+    } else if (editTabSel === 'notes') editTabSel = 'time';
     setEditTab(editTabSel);
     el.editPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   function setEditTab(t) {
     editTabSel = t;
     if (t === 'bars' && scoreMode !== 'rows') { editPrevMode = scoreMode; scoreMode = 'rows'; applyScoreMode(); }
-    if (t === 'time' && editPrevMode) { scoreMode = editPrevMode; editPrevMode = null; applyScoreMode(); }
+    if (t !== 'bars' && editPrevMode) { scoreMode = editPrevMode; editPrevMode = null; applyScoreMode(); }
     for (const st of strips) renderBarHandles(st);
     renderEditLabels();
   }
@@ -1616,6 +1653,7 @@
     if (!force && editChanges().any && !confirm('保存していない変更があります。捨てて終わりますか？')) return;
     const discard = editChanges().any;
     editing = false; document.body.classList.remove('editing');
+    nd = null; neStopAudition();
     el.editPanel.classList.add('hidden');
     if (editPrevMode) { scoreMode = editPrevMode; editPrevMode = null; applyScoreMode(); }
     for (const st of strips) renderBarHandles(st);
@@ -1646,12 +1684,14 @@
     let saved = null; if (STATIC) { try { saved = JSON.parse(localStorage.getItem(localEditKey(song)) || 'null'); } catch {} }
     const sysMap = new Map(((saved && saved.systems) || []).map(x => [x.file + '#' + x.idx, x]));
     for (const [k, x] of editDirtyX) sysMap.set(k, x);
-    return { song, anchors: d.anchors || {}, systems: [...sysMap.values()] };
+    const out = { song, anchors: d.anchors || {}, systems: [...sysMap.values()] };
+    if (nd) { const np = notesPatch(nd.pristine, nd.cur); if (np.n) out.notes = np.patch; }
+    return out;
   }
   el.editExport.onclick = async () => {
     if (!scoreData) return;
     const p = currentEditPayload();
-    if (!Object.keys(p.anchors).length && !p.systems.length) { toast('送る修正がありません'); return; }
+    if (!Object.keys(p.anchors).length && !p.systems.length && !p.notes) { toast('送る修正がありません'); return; }
     const text = `AcaPera「${p.song}」の楽譜の修正です。\nサーバー版のURLを開いて「✏️ 直す」→「📥 送られた修正を取り込む」に、このメッセージを丸ごと貼り付けてください。\n${encEdit(p)}`;
     try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(text); toast('コピーしました。LINEなどに貼り付けて送ってください'); }
@@ -1681,8 +1721,13 @@
     }
     d.starts = measureStarts(d); buildFlow(d);
     for (const st of strips) st.si = -1;
+    let nNotes = 0;
+    if (o.notes && d.notes) {
+      if (!(await waitFor(() => nd && nd.cur))) await loadNotes();
+      if (nd) { applyNotesPatchLocal(nd.cur, o.notes); for (const v of Object.values(o.notes)) nNotes += Object.keys(v).length; }
+    }
     renderEditLabels();
-    toast(`取り込みました（タイミング${Object.keys(d.anchors).length}か所・小節線${nSys}段）。確かめて「保存」を押してください`);
+    toast(`取り込みました（${nNotes ? `音符${nNotes}小節・` : ''}タイミング${Object.keys(d.anchors).length}か所・小節線${nSys}段）。確かめて「保存」を押してください`);
   };
   el.editBtn.onclick = enterEdit;
   el.editClose.onclick = () => exitEdit(false);
@@ -1754,6 +1799,287 @@
       st.bars.appendChild(h);
     });
   }
+  // ---- 音符の編集 (音符データ notes.json がある曲だけ) ----
+  // notes.json: { パート: [[開始, 終了, MIDI音高], ...] }。開始・終了は曲頭からの16分音符の数 (4/4拍子で1小節=16)
+  // 画面には1小節ずつ、五線の上に「音の長さの帯」を重ねて描く。帯の左端の黒丸が音符の頭
+  const NV_LABEL = { lead: 'リード', sop: 'ソプラノ', mezzo: 'メゾ', alto: 'アルト', bass: 'ベース' };
+  const SOLFA = ['ド', 'ド♯', 'レ', 'レ♯', 'ミ', 'ファ', 'ファ♯', 'ソ', 'ソ♯', 'ラ', 'ラ♯', 'シ'];
+  const KEY_SHARP_LETTERS = new Set([3, 0, 4, 1]);   // ホ長調 (♯4つ: ファ・ド・ソ・レ)。ハナミズキ用
+  const SPELL = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0]];
+  const LETTER_SEMI = [0, 2, 4, 5, 7, 9, 11];
+  const dnOf = m => { const [l, a] = SPELL[((m % 12) + 12) % 12]; return { dn: (Math.floor(m / 12) - 1) * 7 + l, acc: a, letter: l }; };
+  const midiOfDn = dn => { const l = ((dn % 7) + 7) % 7, oct = Math.floor(dn / 7); return (oct + 1) * 12 + LETTER_SEMI[l] + (KEY_SHARP_LETTERS.has(l) ? 1 : 0); };
+  const cloneNotes = o => JSON.parse(JSON.stringify(o));
+  let nd = null;                 // { url, pristine: 元の notes.json, orig: 保存済みの状態, cur: 編集中, voices }
+  let neVoice = 0, neMeasure = 1, neGrid = 2, neSel = null, neAdd = false, neUndo = [], neDrag = null;
+  const notesLocalKey = () => 'acapera.notesEdit.' + (nd ? new URL(nd.url, location.href).pathname : '');
+  function groupByMeasure(arr) {
+    const g = new Map();
+    for (const n of arr || []) { const m = Math.floor(n[0] / 16) + 1; if (!g.has(m)) g.set(m, []); g.get(m).push(n.slice()); }
+    for (const l of g.values()) l.sort((x, y) => x[0] - y[0]);
+    return g;
+  }
+  // a → b の違いを「小節ごとの置き換え」で表す (サーバーへ送る形)
+  function notesPatch(a, b) {
+    const patch = {}; let n = 0;
+    for (const v of Object.keys(b || {})) {
+      const ga = groupByMeasure(a[v]), gb = groupByMeasure(b[v]);
+      for (const m of new Set([...ga.keys(), ...gb.keys()])) {
+        if (JSON.stringify(ga.get(m) || []) !== JSON.stringify(gb.get(m) || [])) { (patch[v] ||= {})[m] = gb.get(m) || []; n++; }
+      }
+    }
+    return { patch, n };
+  }
+  function applyNotesPatchLocal(notes, patch) {
+    for (const [v, byM] of Object.entries(patch || {})) {
+      if (!notes[v]) continue;
+      for (const [mStr, list] of Object.entries(byM)) {
+        const a = (mStr - 1) * 16, b = mStr * 16;
+        notes[v] = notes[v].filter(([s0]) => s0 < a || s0 >= b).concat((list || []).map(x => x.slice()));
+      }
+      notes[v].sort((x, y) => x[0] - y[0]);
+      for (let i = 1; i < notes[v].length; i++) if (notes[v][i - 1][1] > notes[v][i][0]) notes[v][i - 1][1] = Math.max(notes[v][i - 1][0] + 1, notes[v][i][0]);
+    }
+  }
+  async function loadNotes() {
+    const d = scoreData; if (!d || !d.notes) return null;
+    const url = d.base + d.notes.split('/').map(x => x === '..' ? x : encodeURIComponent(x)).join('/');
+    let j = null;
+    try { const r = await fetch(url + '?r=' + (d.rev || 0), { cache: 'no-cache' }); if (r.ok) j = await r.json(); } catch {}
+    if (!j || scoreData !== d) return null;
+    nd = { url, pristine: j, voices: Object.keys(j) };
+    const base = cloneNotes(j);
+    if (STATIC) { try { const p = JSON.parse(localStorage.getItem(notesLocalKey()) || 'null'); if (p) applyNotesPatchLocal(base, p); } catch {} }
+    nd.orig = base; nd.cur = cloneNotes(base);
+    const k = myStaff(); neVoice = k >= 0 && k < nd.voices.length ? k : 0;
+    neUndo = []; neSel = null;
+    return nd;
+  }
+  const curMeasure = () => { const d = scoreData; if (!d) return 1; const i = Math.max(1, Math.min(d.seq.length, Math.floor(timeToIndex(scPos())))); return d.seq[i - 1]; };
+  function neGoto(m) { if (!scoreData) return; neMeasure = Math.max(1, Math.min(scoreData.measures, m)); neSel = null; renderNoteUI(); }
+  // 描画の寸法
+  function neGeom() {
+    const cv = el.noteCanvas, W = cv.parentElement.clientWidth || 320;
+    const SP = 11, top = 64, bot = top + 4 * SP, H = bot + 5 * SP;
+    const L = 58, R = W - 10, sw = (R - L) / 16;
+    const v = nd.voices[neVoice], clef = v === 'bass' ? 'F' : 'G';
+    const base = clef === 'G' ? dnOf(64).dn : dnOf(43).dn;   // 五線のいちばん下の線: ミ(E4) / ソ(G2)
+    return { W, H, SP, top, bot, L, R, sw, v, clef, base, ms: (neMeasure - 1) * 16, y: st => bot - st * SP / 2 };
+  }
+  function neVisible(G) {
+    const out = [];
+    for (const n of nd.cur[G.v]) {
+      if (n[1] <= G.ms || n[0] >= G.ms + 16) continue;
+      const s = Math.max(n[0], G.ms), e = Math.min(n[1], G.ms + 16);
+      out.push({ n, x0: G.L + (s - G.ms) * G.sw, x1: G.L + (e - G.ms) * G.sw, yy: G.y(dnOf(n[2]).dn - G.base) });
+    }
+    return out;
+  }
+  function drawNotes() {
+    if (!nd || editTabSel !== 'notes') return;
+    const G = neGeom(), cv = el.noteCanvas, dpr = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(G.W * dpr) || cv.height !== Math.round(G.H * dpr)) { cv.width = Math.round(G.W * dpr); cv.height = Math.round(G.H * dpr); cv.style.height = G.H + 'px'; }
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, G.W, G.H);
+    // 拍の目盛り
+    g.font = '11px -apple-system, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let i = 0; i <= 16; i++) {
+      const x = G.L + i * G.sw;
+      g.fillStyle = i % 4 === 0 ? 'rgba(214,63,118,.28)' : (i % 2 === 0 ? 'rgba(0,0,0,.07)' : 'rgba(0,0,0,.035)');
+      g.fillRect(x - (i % 4 === 0 ? 1 : 0.5), 14, i % 4 === 0 ? 2 : 1, G.H - 18);
+      if (i < 16 && i % 4 === 0) { g.fillStyle = '#c3a3b3'; g.fillText(String(i / 4 + 1) + '拍', x + G.sw * 2, 8); }
+    }
+    // 五線
+    g.fillStyle = '#555';
+    for (let l = 0; l < 5; l++) g.fillRect(6, G.top + l * G.SP - 0.5, G.R - 6, 1);
+    // 音部記号 (文字が出ない端末では「ト」「ヘ」)
+    g.fillStyle = '#333'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    g.font = `${G.SP * (G.clef === 'G' ? 5.6 : 3.4)}px "Apple Symbols", "Noto Music", serif`;
+    const sym = G.clef === 'G' ? '\u{1D11E}' : '\u{1D122}';
+    if (g.measureText(sym).width > 6) g.fillText(sym, 8, G.clef === 'G' ? G.bot + G.SP * 1.25 : G.top + G.SP * 2.9);
+    else { g.font = 'bold 13px sans-serif'; g.fillText(G.clef === 'G' ? 'ト' : 'ヘ', 12, G.top + 2.3 * G.SP); }
+    g.font = `${G.SP * 1.5}px sans-serif`;
+    (G.clef === 'G' ? [8, 5, 9, 6] : [6, 3, 7, 4]).forEach((st, j) => g.fillText('♯', 28 + j * 6, G.y(st) + G.SP * 0.5));
+    // 音符
+    for (const it of neVisible(G)) {
+      const { n, x0, x1, yy } = it, sel = n === neSel;
+      const { dn, acc, letter } = dnOf(n[2]), st = dn - G.base, head = n[0] >= G.ms;
+      const hx = x0 + G.SP * 0.75;
+      // 加線
+      g.fillStyle = '#555';
+      if (head) {
+        for (let L2 = -2; L2 >= st; L2 -= 2) g.fillRect(hx - G.SP * 1.1, G.y(L2) - 0.5, G.SP * 2.2, 1);
+        for (let L2 = 10; L2 <= st; L2 += 2) g.fillRect(hx - G.SP * 1.1, G.y(L2) - 0.5, G.SP * 2.2, 1);
+      }
+      // 長さの帯
+      g.fillStyle = sel ? 'rgba(240,88,142,.42)' : 'rgba(150,120,255,.3)';
+      g.strokeStyle = sel ? '#e0245e' : 'rgba(120,90,230,.75)'; g.lineWidth = sel ? 2 : 1;
+      const bh = G.SP * 0.9;
+      g.beginPath(); g.roundRect(x0 + 1.5, yy - bh / 2, Math.max(4, x1 - x0 - 3), bh, 5); g.fill(); g.stroke();
+      // 音符の頭 + 臨時記号
+      if (head) {
+        g.fillStyle = sel ? '#d63f76' : '#222';
+        g.beginPath(); g.ellipse(hx, yy, G.SP * 0.62, G.SP * 0.44, -0.35, 0, Math.PI * 2); g.fill();
+        const keyAcc = KEY_SHARP_LETTERS.has(letter) ? 1 : 0;
+        if (acc !== keyAcc) { g.font = `${G.SP * 1.5}px sans-serif`; g.textAlign = 'center'; g.fillText(acc ? '♯' : '♮', hx - G.SP * 1.5, yy + G.SP * 0.5); }
+      } else { g.fillStyle = '#999'; g.font = '11px sans-serif'; g.textAlign = 'left'; g.fillText('←', x0 + 3, yy + 4); }
+      if (n[1] > G.ms + 16) { g.fillStyle = '#999'; g.font = '11px sans-serif'; g.textAlign = 'right'; g.fillText('→', x1 - 3, yy + 4); }
+      // 音の名前
+      g.font = '11px -apple-system, sans-serif'; g.textAlign = 'left'; g.fillStyle = sel ? '#d63f76' : '#8a7a9a';
+      if (head) g.fillText(SOLFA[((n[2] % 12) + 12) % 12], hx + G.SP * 0.8, yy - G.SP * 0.65);
+      // 長さのつまみ
+      if (sel && n[1] <= G.ms + 16) {
+        g.fillStyle = '#e0245e'; g.strokeStyle = '#fff'; g.lineWidth = 2;
+        g.beginPath(); g.arc(x1 - 1, yy, 8, 0, Math.PI * 2); g.fill(); g.stroke();
+      }
+    }
+    g.textAlign = 'left';
+    if (neAdd) { g.fillStyle = '#d63f76'; g.font = 'bold 11px -apple-system, sans-serif'; g.fillText('＋ 置きたい所をタップ', G.L, G.H - 6); }
+  }
+  function renderNoteUI() {
+    if (!editing || editTabSel !== 'notes') return;
+    if (!nd) { el.nmLabel.innerHTML = '読み込み中…'; return; }
+    el.nvParts.innerHTML = '';
+    nd.voices.forEach((v, i) => {
+      const b = document.createElement('button'); b.textContent = NV_LABEL[v] || v; b.classList.toggle('selected', i === neVoice);
+      b.onclick = () => { neVoice = i; neSel = null; renderNoteUI(); };
+      el.nvParts.appendChild(b);
+    });
+    const t = measureToTime(neMeasure);
+    el.nmLabel.innerHTML = `${neMeasure}小節目<small>${NV_LABEL[nd.voices[neVoice]] || ''}・${fmt(t)}あたり</small>`;
+    for (const b of el.gridSeg.querySelectorAll('button')) b.classList.toggle('selected', +b.dataset.g === neGrid);
+    for (const b of el.noteTools.querySelectorAll('button')) if (b.dataset.a !== 'add') b.disabled = !neSel;
+    el.noteAdd.classList.toggle('on', neAdd);
+    el.noteUndo.disabled = !neUndo.length;
+    drawNotes();
+  }
+  function neChanged() { renderEditLabels(); }
+  function nePushUndo() { neUndo.push({ v: neVoice, json: JSON.stringify(nd.cur[nd.voices[neVoice]]) }); if (neUndo.length > 100) neUndo.shift(); }
+  // 隣の音符 (重ならないように動かせる範囲)
+  function neBounds(n) {
+    const arr = nd.cur[nd.voices[neVoice]]; let lo = 0, hi = scoreData.measures * 16;
+    for (const x of arr) { if (x === n) continue; if (x[0] < n[0]) lo = Math.max(lo, x[1]); else hi = Math.min(hi, x[0]); }
+    return { lo, hi };
+  }
+  const neSort = () => nd.cur[nd.voices[neVoice]].sort((a, b) => a[0] - b[0]);
+  // 音を鳴らして確かめる
+  let neAud = [];
+  function neStopAudition() { for (const o of neAud) { try { o.stop(); } catch {} } neAud = []; }
+  async function neTone(m, when = 0, dur = 0.35, vol = 0.22) {
+    await ensureCtx(); if (ctx.state !== 'running') { try { await ctx.resume(); } catch {} }
+    const t = ctx.currentTime + 0.02 + when, o = ctx.createOscillator(), gn = ctx.createGain();
+    o.type = 'triangle'; o.frequency.value = 440 * Math.pow(2, (m - 69) / 12);
+    gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(vol, t + 0.015); gn.gain.setValueAtTime(vol, t + Math.max(0.02, dur - 0.05)); gn.gain.linearRampToValueAtTime(0, t + dur);
+    o.connect(gn); gn.connect(audioOut()); o.start(t); o.stop(t + dur + 0.02); neAud.push(o);
+  }
+  async function nePlaySynth() {
+    neStopAudition();
+    const G = neGeom(), sec = 60 / (scoreData.bpm || 70) / 4;
+    for (let b = 0; b < 4; b++) neTone(b === 0 ? 96 : 91, b * 4 * sec, 0.04, 0.06);   // 拍のクリック
+    for (const { n } of neVisible(G)) {
+      const s = Math.max(n[0], G.ms), e = Math.min(n[1], G.ms + 16);
+      neTone(n[2], (s - G.ms) * sec, (e - s) * sec * 0.95);
+    }
+  }
+  let neOrigTimer = 0;
+  el.notePlayOrig.onclick = () => {
+    const t = measureToTime(neMeasure), dur = 60 / (scoreData.bpm || 70) * 4;
+    scSeek(t); if (!scPlaying()) scToggle();
+    clearTimeout(neOrigTimer);
+    if (!scoreSync()) neOrigTimer = setTimeout(() => { if (soloInfo) soloStop(); }, (dur + 0.4) * 1000 / (soloRate || 1));
+  };
+  el.notePlaySynth.onclick = nePlaySynth;
+  el.nmPrev.onclick = () => neGoto(neMeasure - 1);
+  el.nmNext.onclick = () => neGoto(neMeasure + 1);
+  el.gridSeg.onclick = e => { const b = e.target.closest('button'); if (b) { neGrid = +b.dataset.g; renderNoteUI(); } };
+  el.noteUndo.onclick = () => {
+    const u = neUndo.pop(); if (!u || !nd) return;
+    nd.cur[nd.voices[u.v]] = JSON.parse(u.json); neVoice = u.v; neSel = null; renderNoteUI(); neChanged();
+  };
+  el.noteTools.onclick = e => {
+    const b = e.target.closest('button'); if (!b || !nd) return;
+    const a = b.dataset.a;
+    if (a === 'add') { neAdd = !neAdd; renderNoteUI(); return; }
+    const n = neSel; if (!n) return;
+    const arr = nd.cur[nd.voices[neVoice]], { lo, hi } = neBounds(n), len = n[1] - n[0];
+    nePushUndo();
+    let ok = true;
+    if (a === 'up' || a === 'down') { n[2] = Math.max(28, Math.min(96, n[2] + (a === 'up' ? 1 : -1))); neTone(n[2]); }
+    else if (a === 'left') { const s = n[0] - neGrid; if (s < lo) ok = false; else { n[0] = s; n[1] = s + len; } }
+    else if (a === 'right') { const s = n[0] + neGrid; if (s + len > hi) ok = false; else { n[0] = s; n[1] = s + len; } }
+    else if (a === 'shorter') { if (len <= 1) ok = false; else n[1] = Math.max(n[0] + 1, n[1] - neGrid); }
+    else if (a === 'longer') { if (n[1] >= hi) ok = false; else n[1] = Math.min(hi, n[1] + neGrid); }
+    else if (a === 'del') { arr.splice(arr.indexOf(n), 1); neSel = null; }
+    if (!ok) { neUndo.pop(); toast('となりの音符にぶつかるので動かせません'); return; }
+    neSort();
+    // 音符が別の小節へ出ていったら、その小節を表示
+    if (neSel && (neSel[0] >= (neMeasure) * 16 || neSel[1] <= (neMeasure - 1) * 16)) neMeasure = Math.floor(neSel[0] / 16) + 1;
+    renderNoteUI(); neChanged();
+  };
+  // キャンバス上の操作: タップで選ぶ / ドラッグで移動 / 右端の●で長さ / 追加モードでタップした所に置く
+  function nePt(ev) { const r = el.noteCanvas.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
+  el.noteCanvas.addEventListener('pointerdown', ev => {
+    if (!nd) return;
+    const G = neGeom(), p = nePt(ev), vis = neVisible(G);
+    // 長さのつまみ
+    const selIt = vis.find(it => it.n === neSel);
+    if (selIt && selIt.n[1] <= G.ms + 16 && Math.hypot(p.x - selIt.x1, p.y - selIt.yy) < 16) {
+      nePushUndo(); neDrag = { mode: 'len', n: neSel, changed: false };
+    } else {
+      let best = null;
+      for (const it of vis) {
+        if (p.x < it.x0 - 4 || p.x > it.x1 + 4) continue;
+        const dy = Math.abs(p.y - it.yy); if (dy > G.SP * 0.9) continue;
+        if (!best || dy < best.dy) best = { it, dy };
+      }
+      if (best) {
+        neSel = best.it.n; nePushUndo();
+        neDrag = { mode: 'move', n: neSel, x: p.x, y: p.y, s: neSel[0], e: neSel[1], m: neSel[2], lastM: neSel[2], changed: false };
+        neTone(neSel[2]);
+      } else if (neAdd) {
+        const slot = Math.floor((p.x - G.L) / G.sw / neGrid) * neGrid;
+        if (slot < 0 || slot >= 16) return;
+        const s = G.ms + slot, st = Math.round((G.bot - p.y) / (G.SP / 2));
+        const m = Math.max(28, Math.min(96, midiOfDn(G.base + st)));
+        const arr = nd.cur[G.v];
+        if (arr.some(x => x[0] <= s && x[1] > s)) { toast('ここには音符があります'); return; }
+        const nextStart = Math.min(...arr.filter(x => x[0] > s).map(x => x[0]), scoreData.measures * 16);
+        nePushUndo();
+        const n = [s, Math.min(s + neGrid, nextStart), m];
+        arr.push(n); neSort(); neSel = n; neTone(m); neChanged();
+      } else neSel = null;
+    }
+    el.noteCanvas.setPointerCapture(ev.pointerId);
+    renderNoteUI();
+  });
+  el.noteCanvas.addEventListener('pointermove', ev => {
+    if (!neDrag) return;
+    const G = neGeom(), p = nePt(ev), n = neDrag.n;
+    if (neDrag.mode === 'len') {
+      const { hi } = neBounds(n);
+      const e = Math.round(((p.x - G.L) / G.sw) / neGrid) * neGrid + G.ms;
+      const ne = Math.max(n[0] + 1, Math.min(hi, e, G.ms + 16));
+      if (ne !== n[1]) { n[1] = ne; neDrag.changed = true; }
+    } else {
+      const dslot = Math.round(((p.x - neDrag.x) / G.sw) / neGrid) * neGrid;
+      const dstep = Math.round((neDrag.y - p.y) / (G.SP / 2));
+      const len = neDrag.e - neDrag.s, { lo, hi } = neBounds(n);
+      const s = Math.max(lo, Math.min(hi - len, neDrag.s + dslot));
+      const m = dstep === 0 ? neDrag.m : Math.max(28, Math.min(96, midiOfDn(dnOf(neDrag.m).dn + dstep)));
+      if (s !== n[0] || m !== n[2]) { n[0] = s; n[1] = s + len; n[2] = m; neDrag.changed = true; }
+      if (m !== neDrag.lastM) { neDrag.lastM = m; neTone(m, 0, 0.25); }
+    }
+    drawNotes();
+  });
+  const neUp = () => {
+    if (!neDrag) return;
+    if (!neDrag.changed) neUndo.pop(); else { neSort(); neChanged(); }
+    neDrag = null; renderNoteUI();
+  };
+  el.noteCanvas.addEventListener('pointerup', neUp);
+  el.noteCanvas.addEventListener('pointercancel', neUp);
+  window.addEventListener('resize', () => { if (editing) drawNotes(); });
+
   el.editUndo.onclick = () => {
     if (!confirm('保存していない変更を取り消しますか？')) return;
     editDirtyX = new Map(); editAnchorsOrig = '';
@@ -1762,20 +2088,39 @@
   el.editSave.onclick = async () => {
     const d = scoreData, song = scoreSong; if (!d || !song) return;
     const payload = { song, anchors: d.anchors || {}, systems: [...editDirtyX.values()] };
+    const ch = editChanges();
     el.editSave.disabled = true;
+    if (STATIC && nd && ch.notes) {
+      try { localStorage.setItem(notesLocalKey(), JSON.stringify(notesPatch(nd.pristine, nd.cur).patch)); } catch { toast('保存できませんでした'); renderEditLabels(); return; }
+      nd.orig = cloneNotes(nd.cur);
+    }
+    if (!STATIC && nd && ch.notes) {
+      toast('楽譜を描き直しています…');
+      try {
+        selfSavedAt = performance.now();
+        const r = await fetch('api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song, patch: notesPatch(nd.orig, nd.cur).patch }) });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error);
+        nd.orig = cloneNotes(nd.cur); nd.pristine = cloneNotes(nd.cur);
+        d.rev = j.rev;
+        for (const pg of d.pages) if (pg.file && d.imgs[pg.file]) d.imgs[pg.file].src = pageUrl(d, pg.file);
+        for (const st of strips) st.si = -1;
+        if (!ch.anchorsChanged && !ch.bars) { toast('保存しました。楽譜を描き直して、みんなにも反映しました'); renderEditLabels(); return; }
+      } catch (e) { toast('音符を保存できませんでした（サーバーにつながっていますか？）'); renderEditLabels(); return; }
+    }
     if (STATIC) {
       let prev = null; try { prev = JSON.parse(localStorage.getItem(localEditKey(song)) || 'null'); } catch {}
       const sysMap = new Map(((prev && prev.systems) || []).map(x => [x.file + '#' + x.idx, x]));
       for (const x of payload.systems) sysMap.set(x.file + '#' + x.idx, x);
       try { localStorage.setItem(localEditKey(song), JSON.stringify({ anchors: payload.anchors, systems: [...sysMap.values()] })); } catch { toast('保存できませんでした'); renderEditLabels(); return; }
-      toast('このスマホに保存しました');
+      toast(nd && ch.notes ? 'このスマホに保存しました（楽譜の画像は描き直せないので、直した音符はこの編集画面で見られます）' : 'このスマホに保存しました');
     } else {
       try {
         selfSavedAt = performance.now();
         const r = await fetch('api/score', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         const j = await r.json();
         if (!j.ok) throw new Error(j.error);
-        toast('保存しました。みんなの楽譜も直りました');
+        toast(ch.notes ? '保存しました。楽譜を描き直して、みんなにも反映しました' : '保存しました。みんなの楽譜も直りました');
       } catch (e) { toast('保存できませんでした（サーバーにつながっていますか？）'); renderEditLabels(); return; }
     }
     editAnchorsOrig = JSON.stringify(d.anchors || {}); editDirtyX = new Map();

@@ -172,6 +172,90 @@ function saveScoreEdit(req, res) {
   });
 }
 
+// ====== 音符の編集 (音符データがある曲だけ。今はハナミズキ) ======
+// body: { song, patch: { パート: { 小節番号: [[開始, 終了, 音高], ...] } } }
+//   その小節で始まる音符を、送られてきたものに置き換える (開始・終了は曲頭からの16分音符の数)
+// 保存したら tools/engrave.py で楽譜画像を描き直し、同じ画像を使う曲の score.json の rev を上げて全員に知らせる
+const { execFile } = require('child_process');
+let notesQueue = Promise.resolve();
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 2e6) { req.destroy(); reject(new Error('too big')); } });
+    req.on('end', () => resolve(body)); req.on('error', reject);
+  });
+}
+function notesPathOf(song) {
+  const sj = scoreJsonPath(song); if (!sj) return null;
+  const d = JSON.parse(fs.readFileSync(sj, 'utf8'));
+  if (!d.notes) return null;
+  const np = path.normalize(path.join(path.dirname(sj), d.notes));
+  return np.startsWith(SCORE_DIR) && fs.existsSync(np) ? np : null;
+}
+function applyNotesPatch(notes, patch) {
+  for (const [voice, byMeasure] of Object.entries(patch || {})) {
+    if (!Array.isArray(notes[voice]) || !byMeasure || typeof byMeasure !== 'object') continue;
+    for (const [mStr, list] of Object.entries(byMeasure)) {
+      const m = parseInt(mStr, 10); if (!(m >= 1)) continue;
+      const a = (m - 1) * 16, b = m * 16;
+      notes[voice] = notes[voice].filter(([s0]) => s0 < a || s0 >= b);
+      for (const n of (Array.isArray(list) ? list : [])) {
+        const [s0, e0, mi] = n.map(Number);
+        if (![s0, e0, mi].every(Number.isInteger) || s0 < a || s0 >= b || e0 <= s0 || e0 - s0 > 256 || mi < 21 || mi > 108) continue;
+        notes[voice].push([s0, e0, mi]);
+      }
+    }
+    // 1つのパートは同時に1音: 重なったら前の音を短くする
+    const arr = notes[voice].sort((x, y) => x[0] - y[0]), out = [];
+    for (const n of arr) {
+      const prev = out[out.length - 1];
+      if (prev && prev[0] === n[0]) { out[out.length - 1] = n; continue; }
+      if (prev && prev[1] > n[0]) prev[1] = n[0];
+      out.push(n);
+    }
+    notes[voice] = out;
+  }
+}
+async function saveNotesEdit(req, res) {
+  const reply = (code, obj) => { res.writeHead(code, { 'Content-Type': MIME['.json'] }); res.end(JSON.stringify(obj)); };
+  let msg;
+  try { msg = JSON.parse(await readBody(req)); } catch { return reply(400, { ok: false, error: 'bad json' }); }
+  const np = notesPathOf(String(msg.song || ''));
+  if (!np) return reply(404, { ok: false, error: 'no notes' });
+  const job = notesQueue.then(() => new Promise(resolve => {
+    try {
+      const notes = JSON.parse(fs.readFileSync(np, 'utf8'));
+      applyNotesPatch(notes, msg.patch);
+      fs.mkdirSync(BACKUP_DIR, { recursive: true });
+      fs.copyFileSync(np, path.join(BACKUP_DIR, `notes__${path.basename(path.dirname(np))}__${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
+      fs.writeFileSync(np, JSON.stringify(notes));
+      const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'acapera-'));
+      execFile('python3', [path.join(__dirname, 'tools', 'engrave.py'), np, tmp], { timeout: 60000 }, err => {
+        if (err) { console.error('engrave failed', err); resolve({ ok: false, error: 'engrave failed' }); return; }
+        const pagesDir = path.join(path.dirname(np), 'pages');
+        for (const f of fs.readdirSync(path.join(tmp, 'pages'))) fs.copyFileSync(path.join(tmp, 'pages', f), path.join(pagesDir, f));
+        fs.rmSync(tmp, { recursive: true, force: true });
+        // この画像を使う曲の rev を上げる (スマホに残った古い画像を使わせない)
+        const rev = Date.now(), updated = [];
+        for (const s of fs.readdirSync(SCORE_DIR)) {
+          const sj = scoreJsonPath(s); if (!sj) continue;
+          const d = JSON.parse(fs.readFileSync(sj, 'utf8'));
+          if (!(d.pages || []).some(pg => pg.file && path.normalize(path.join(SCORE_DIR, s, pg.file)).startsWith(pagesDir + path.sep))) continue;
+          d.rev = rev;
+          fs.writeFileSync(sj, JSON.stringify(d, null, 1) + '\n');
+          updated.push(s);
+        }
+        console.log('notes edited:', updated.join(', '));
+        broadcast({ type: 'scoreUpdated', songs: updated });
+        resolve({ ok: true, rev, updated });
+      });
+    } catch (e) { console.error(e); resolve({ ok: false, error: String(e.message || e) }); }
+  }));
+  notesQueue = job.catch(() => {});
+  const r = await job;
+  reply(r.ok ? 200 : 500, r);
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = decodeURIComponent(url.pathname);
@@ -181,6 +265,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (p === '/api/score' && req.method === 'POST') { saveScoreEdit(req, res); return; }
+  if (p === '/api/notes' && req.method === 'POST') { saveNotesEdit(req, res); return; }
   if (p.startsWith('/audio/')) {
     const parts = p.slice('/audio/'.length).split('/').map(x => path.basename(x));
     const fp = parts.length === 2 ? audioPath(parts[0], parts[1]) : null;
