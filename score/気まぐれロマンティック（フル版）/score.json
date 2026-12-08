@@ -1860,5 +1860,11 @@
     "bass": "3rd"
    }
   }
- ]
+ ],
+ "notes": "notes.json",
+ "key": 2,
+ "clefs": {
+  "3rd": "G8",
+  "bass": "F"
+ }
 }

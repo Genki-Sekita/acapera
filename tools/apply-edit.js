@@ -20,6 +20,7 @@ const { applyScoreEdit, applyNotesEdit, decodeEditText } = require('../score-edi
     if (o.notes) {
       const r = await applyNotesEdit(o.song, o.notes);
       if (r.measures) console.log(`  音符 ${r.measures}小節 → 楽譜を描き直しました (${r.updated.join(', ')})`);
+      if (r.measures) console.log((await r.audio) ? '  練習音源: 直した小節を合成音に差し替えました' : '  練習音源の差し替えに失敗しました');
       changed += r.measures;
     }
     changed += upd.length;

@@ -3303,5 +3303,9 @@
    89
   ]
  ],
- "notes": "../ハナミズキ（フル版）/notes.json"
+ "notes": "../ハナミズキ（フル版）/notes.json",
+ "key": 4,
+ "clefs": {
+  "bass": "F"
+ }
 }

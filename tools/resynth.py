@@ -1,0 +1,201 @@
+# 音符を直した小節の練習音源を、音符データから作った合成音に差し替える
+#   python3 tools/resynth.py <notes.json>
+# - この notes.json を使う曲 (フル版・カット版) の audio/<曲>/ の全トラックが対象
+# - 元の音源は audio-orig/<曲>/ に控える (初回に自動でコピー。GitHub には上げない)
+# - 元の音符 (score-src/<notes のフォルダ名>/notes.json) と違う小節だけ、毎回「元の音源」から作り直す
+#   → 修正を元に戻せば音源も元に戻る
+# - 差し替えた小節: 5パートの合成音 (そのトラックのパートを大きく) + 元の音源の高い音 (ボイパのシンバルなど)
+# - score/audio-rev.json に版を書く (スマホに残った古い音源を使わせない)
+import json, math, os, sys, shutil, subprocess, tempfile, wave, array, hashlib, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCORE_DIR = os.path.join(ROOT, 'score'); AUDIO_DIR = os.path.join(ROOT, 'audio'); ORIG_DIR = os.path.join(ROOT, 'audio-orig')
+REV_FILE = os.path.join(SCORE_DIR, 'audio-rev.json')
+EXT = ('.mp3', '.m4a', '.wav', '.aac')
+NP = os.path.abspath(sys.argv[1])
+CUR = json.load(open(NP))
+PRISTINE_P = os.path.join(ROOT, 'score-src', os.path.basename(os.path.dirname(NP)), 'notes.json')
+if not os.path.exists(PRISTINE_P):
+    os.makedirs(os.path.dirname(PRISTINE_P), exist_ok=True); shutil.copyfile(NP, PRISTINE_P)
+ORIG = json.load(open(PRISTINE_P))
+VOICES = list(CUR.keys())
+
+def frags(notes, m):
+    a, b = (m - 1) * 16, m * 16
+    return sorted((max(s, a), min(e, b), p) for s, e, p in notes if e > a and s < b)
+def changed_measures(nmeas):
+    out = set()
+    for m in range(1, nmeas + 1):
+        if any(frags(ORIG.get(v, []), m) != frags(CUR.get(v, []), m) for v in VOICES): out.add(m)
+    return out
+
+def measure_starts(d, seq):
+    tempo_at = lambda m: ([d['bpm']] + [x['bpm'] for x in d.get('tempo', []) if m >= x['from']])[-1]
+    arr = [0.0]; t = 0.0
+    for m in seq: t += 60 / tempo_at(m) * d.get('beats', 4); arr.append(t)
+    an = sorted([(seq.index(int(m)), t - d['offset']) for m, t in (d.get('anchors') or {}).items() if int(m) in seq])
+    if not an: return arr
+    res = []
+    for k, v in enumerate(arr):
+        a = b = None
+        for x in an:
+            if x[0] <= k: a = x
+            if x[0] >= k and b is None: b = x
+        if a and a[0] == k: res.append(a[1])
+        elif a and b: res.append(a[1] + (v - arr[a[0]]) * (b[1] - a[1]) / (arr[b[0]] - arr[a[0]]))
+        else: r = a or b; res.append(v + (r[1] - arr[r[0]]))
+    return res
+
+# ---- 合成 ----
+PROF_UP = [1, 0.073, 0.03]
+PROF_BASS = [0.4, 1.0, 0.85, 0.7, 0.33, 0.035]
+ATT, REL = 0.035, 0.06
+def synth_voice(v, notes, t0, t1, tmap, sr):
+    """t0〜t1 秒のこのパートの声 (振幅 1 前後)。tmap(16分の位置) → 秒"""
+    n = int((t1 - t0) * sr) + 1
+    buf = array.array('d', bytes(8 * n))
+    prof = PROF_BASS if v == 'bass' else PROF_UP
+    for s, e, p in notes:
+        ts, te = tmap(s), tmap(e)
+        if te <= t0 or ts >= t1: continue
+        f = 440 * 2 ** ((p - 69) / 12)
+        k0 = max(0, int((ts - t0) * sr)); k1 = min(n, int((te + REL - t0) * sr))
+        dur = te - ts; ph = 0.0
+        hs = [(h, a) for h, a in enumerate(prof, 1) if a and h * f < sr / 2]
+        for k in range(k0, k1):
+            t = t0 + k / sr; u = t - ts
+            vib = 1 + 0.003 * math.sin(2 * math.pi * 5.5 * u) * min(1, max(0, (u - 0.25) / 0.3))
+            ph += 2 * math.pi * f * vib / sr
+            env = min(1.0, u / ATT) if u >= 0 else 0.0
+            if t > te - 0.01: env *= max(0.0, 1 - (t - te + 0.01) / REL) ** 2
+            if env <= 0: continue
+            buf[k] += env * sum(a * math.sin(h * ph) for h, a in hs)
+    return buf
+
+def highpass(sig, sr, fc=2500.0):
+    q = 0.707; w0 = 2 * math.pi * fc / sr; al = math.sin(w0) / (2 * q); c = math.cos(w0)
+    b0 = (1 + c) / 2; b1 = -(1 + c); b2 = (1 + c) / 2; a0 = 1 + al; a1 = -2 * c; a2 = 1 - al
+    b0, b1, b2, a1, a2 = b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0
+    for _ in range(2):
+        y = [0.0] * len(sig); x1 = x2 = y1 = y2 = 0.0
+        for k, v in enumerate(sig):
+            o = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2, x1, y2, y1 = x1, v, y1, o; y[k] = o
+        sig = y
+    return sig
+
+def read_wav(fp):
+    """16bit PCM の WAV (WAVE_FORMAT_EXTENSIBLE も) を読む → (サンプリング周波数, チャンネル数, array('h'))"""
+    import struct
+    data = open(fp, 'rb').read(); pos = 12; sr = nch = None; x = array.array('h')
+    while pos + 8 <= len(data):
+        cid = data[pos:pos + 4]; size = struct.unpack('<I', data[pos + 4:pos + 8])[0]; body = data[pos + 8:pos + 8 + size]
+        if cid == b'fmt ': _, nch, sr = struct.unpack('<HHI', body[:8])
+        elif cid == b'data': x.frombytes(body[:len(body) // 2 * 2])
+        pos += 8 + size + (size & 1)
+    return sr, nch, x
+
+def run(cmd): subprocess.run(cmd, check=True, capture_output=True)
+
+def track_voice(fname, d):
+    """トラックのパート名 (staffParts のキー) を返す。'all' は全パート"""
+    if 'all' in fname.lower(): return 'all'
+    for k in sorted(d.get('staffParts', {}), key=len, reverse=True):
+        if k in fname: return k
+    return 'all'
+
+def songs_using():
+    out = []
+    for s in sorted(os.listdir(SCORE_DIR)):
+        sj = os.path.join(SCORE_DIR, s, 'score.json')
+        if not os.path.exists(sj): continue
+        d = json.load(open(sj))
+        if d.get('notes') and os.path.normpath(os.path.join(SCORE_DIR, s, d['notes'])) == NP and os.path.isdir(os.path.join(AUDIO_DIR, s)):
+            out.append((s, d))
+    return out
+
+revs = json.load(open(REV_FILE)) if os.path.exists(REV_FILE) else {}
+changed_any = []
+for song, d in songs_using():
+    seq = [m for a, b in (d.get('sequence') or [[1, d['measures']]]) for m in range(a, b + 1)]
+    starts = measure_starts(d, seq)
+    ch = changed_measures(d['measures'])
+    # 演奏順で続いている小節をまとめる → [(i0, i1)] (seq の番号、i1 は含まない)
+    ranges = []
+    for i, m in enumerate(seq):
+        if m in ch:
+            if ranges and ranges[-1][1] == i: ranges[-1][1] = i + 1
+            else: ranges.append([i, i + 1])
+    sig = hashlib.sha1(json.dumps([ranges, [[frags(CUR.get(v, []), seq[i]) for v in VOICES] for r in ranges for i in range(*r)], starts]).encode()).hexdigest()[:12]
+    odir = os.path.join(ORIG_DIR, song); adir = os.path.join(AUDIO_DIR, song)
+    if not os.path.isdir(odir):
+        os.makedirs(odir); [shutil.copyfile(os.path.join(adir, f), os.path.join(odir, f)) for f in os.listdir(adir) if f.lower().endswith(EXT)]
+    files = sorted(f for f in os.listdir(odir) if f.lower().endswith(EXT))
+    off = d['offset']
+    # 16分の位置 → この曲の秒 (演奏順で最初に出てくる所)
+    idx = {m: i for i, m in reversed(list(enumerate(seq)))}
+    def tmap_for(i_ref):
+        def f(p):
+            m = p // 16 + 1; r = (p % 16) / 16
+            i = idx.get(m)
+            if i is None or abs(i - i_ref) > 2: i = i_ref + (m - seq[i_ref])   # カットで飛ぶ所は近い方で
+            i = max(0, min(len(starts) - 2, i))
+            return off + starts[i] + (starts[i + 1] - starts[i]) * r
+        return f
+    for f in files:
+        stem, ext = os.path.splitext(f)
+        out_name = f if (not ranges or ext.lower() in ('.m4a', '.wav')) else stem + '.m4a'
+        key = song + '/' + out_name
+        if revs.get(key, {}).get('sig') == sig and os.path.exists(os.path.join(adir, out_name)): continue
+        if not ranges and key not in revs and os.path.exists(os.path.join(adir, out_name)): continue   # 元のまま
+        for g in os.listdir(adir):   # 古い形式のファイルを片付ける
+            if os.path.splitext(g)[0] == stem and g != out_name and g.lower().endswith(EXT): os.remove(os.path.join(adir, g))
+        if not ranges:
+            shutil.copyfile(os.path.join(odir, f), os.path.join(adir, out_name))
+        else:
+            tmp = tempfile.mkdtemp(prefix='resynth-')
+            wav = os.path.join(tmp, 'a.wav')
+            run(['afconvert', '-f', 'WAVE', '-d', 'LEI16', os.path.join(odir, f), wav])
+            sr, nch, x = read_wav(wav); n = len(x) // nch
+            tv = track_voice(stem, d)
+            for i0, i1 in ranges:
+                t0 = off + starts[i0]; t1 = off + starts[i1]
+                k0 = max(0, int(t0 * sr)); k1 = min(n, int(t1 * sr)); L = k1 - k0
+                if L <= 0: continue
+                tm = tmap_for(i0)
+                # パートごとの重み (このトラックのパートは大きく。入れ替えの小節はそのパートが歌う五線)
+                mix = [0.0] * L
+                for vi, v in enumerate(VOICES):
+                    mm = seq[i0]
+                    if tv == 'all': own = False
+                    else:
+                        part = tv
+                        for sw in d.get('partSwaps', []):
+                            if sw['from'] <= mm <= sw['to'] and part in sw['map']: part = sw['map'][part]
+                        own = d['staffParts'].get(part) == vi
+                    wgt = (1.0 if own else 0.29) if tv != 'all' else 0.36
+                    if v == 'bass': wgt *= 0.6 if tv == 'all' else 0.38
+                    vb = synth_voice(v, CUR.get(v, []), k0 / sr, k1 / sr, tm, sr)
+                    for k in range(L): mix[k] += wgt * vb[k]
+                orig_rms = math.sqrt(sum(x[(k0 + k) * nch] ** 2 for k in range(0, L, 7)) / max(1, len(range(0, L, 7))))
+                syn_rms = math.sqrt(sum(mix[k] ** 2 for k in range(0, L, 7)) / max(1, len(range(0, L, 7))))
+                gain = (orig_rms * 0.85 / syn_rms) if syn_rms > 1e-6 else 0.0
+                XF = int(0.04 * sr); pre = int(0.1 * sr)
+                for c in range(nch):
+                    a = max(0, k0 - pre)
+                    seg = [float(x[k * nch + c]) for k in range(a, k1)]
+                    hp = highpass(seg, sr)[k0 - a:]
+                    for k in range(L):
+                        new = mix[k] * gain + hp[k]
+                        g = min(1.0, k / XF, (L - k) / XF)        # 前後 40ms でつなぐ
+                        j = (k0 + k) * nch + c
+                        x[j] = int(max(-32768, min(32767, x[j] * (1 - g) + new * g)))
+            o = wave.open(wav, 'wb'); o.setnchannels(nch); o.setsampwidth(2); o.setframerate(sr); o.writeframes(x.tobytes()); o.close()
+            if out_name.lower().endswith('.wav'): shutil.copyfile(wav, os.path.join(adir, out_name))
+            else: run(['afconvert', '-f', 'm4af', '-d', 'aac', '-b', '160000', wav, os.path.join(adir, out_name)])
+            shutil.rmtree(tmp, ignore_errors=True)
+        revs[key] = {'r': int(time.time()), 'sig': sig}
+        changed_any.append(key)
+    print(song, 'measures', sorted(ch), 'files', len(files))
+json.dump(revs, open(REV_FILE, 'w'), ensure_ascii=False, indent=1)
+print('updated', changed_any)

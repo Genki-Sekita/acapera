@@ -3293,5 +3293,9 @@
    ]
   }
  ],
- "notes": "notes.json"
+ "notes": "notes.json",
+ "key": 4,
+ "clefs": {
+  "bass": "F"
+ }
 }

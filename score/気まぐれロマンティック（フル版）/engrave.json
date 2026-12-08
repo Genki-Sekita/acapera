@@ -1,0 +1,19 @@
+{
+ "src": "../../score-src/気まぐれロマンティック（フル版）",
+ "voices": [
+  "lead",
+  "1st",
+  "2nd",
+  "3rd",
+  "bass"
+ ],
+ "clefs": {
+  "lead": "G",
+  "1st": "G",
+  "2nd": "G",
+  "3rd": "G8",
+  "bass": "F"
+ },
+ "key": 2,
+ "pdfScale": 2.0168067226890756
+}

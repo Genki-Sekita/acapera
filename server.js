@@ -124,8 +124,10 @@ async function saveNotesEdit(req, res) {
   try {
     const msg = JSON.parse(await readBody(req));
     const r = await scoreEdit.applyNotesEdit(String(msg.song || ''), msg.patch);
-    replyJson(res, 200, { ok: true, ...r });
+    replyJson(res, 200, { ok: true, rev: r.rev, updated: r.updated, measures: r.measures });
     if (r.updated.length) { console.log('notes edited:', r.updated.join(', ')); broadcast({ type: 'scoreUpdated', songs: r.updated }); }
+    // 練習音源の差し替えが終わったら、みんなに新しい音源を読み直してもらう
+    if (await r.audio) { console.log('audio resynthesized'); broadcast({ type: 'audioUpdated', songs: listSongs() }); }
   } catch (e) { console.error(e); replyJson(res, 500, { ok: false, error: String(e.message || e) }); }
 }
 

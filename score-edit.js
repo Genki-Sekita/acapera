@@ -2,7 +2,7 @@
 // 修正の形: { song, anchors: { 小節番号: 秒 }, systems: [{ file, idx, x: [...] }], notes: { パート: { 小節番号: [[開始, 終了, 音高], ...] } } }
 //   anchors  … タイミング (その曲の score.json だけ。丸ごと置き換え)
 //   systems  … 小節線の位置 (同じページ画像を使う全ての score.json に反映)
-//   notes    … 音符 (その小節で始まる音符を置き換え → tools/engrave.py で楽譜画像を描き直す)
+//   notes    … 音符 (その小節で始まる音符を置き換え → tools/engrave.py か engrave_patch.py で楽譜画像を描き直す)
 // 書き換える前のファイルは score-backups/ に残す (GitHub には上げない)
 const fs = require('fs');
 const path = require('path');
@@ -109,11 +109,13 @@ function applyNotesEdit(song, patch) {
     if (!np) return reject(new Error('no notes: ' + song));
     const before = fs.readFileSync(np, 'utf8'), notes = JSON.parse(before);
     const n = applyNotesPatch(notes, patch);
-    if (!n || JSON.stringify(notes) === JSON.stringify(JSON.parse(before))) return resolve({ rev: null, updated: [], measures: 0 });   // もう反映済み
+    if (!n || JSON.stringify(notes) === JSON.stringify(JSON.parse(before))) return resolve({ rev: null, updated: [], measures: 0, audio: Promise.resolve(false) });   // もう反映済み
     backup(np, 'notes__' + path.basename(path.dirname(np)));
     fs.writeFileSync(np, JSON.stringify(notes));
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acapera-'));
-    execFile('python3', [path.join(ROOT, 'tools', 'engrave.py'), np, tmp], { timeout: 60000 }, err => {
+    // engrave.json がある曲 (気まぐれ) は元の画像の直した小節だけを描き直す。ない曲 (ハナミズキ) は全部描き直す
+    const tool = fs.existsSync(path.join(path.dirname(np), 'engrave.json')) ? 'engrave_patch.py' : 'engrave.py';
+    execFile('python3', [path.join(ROOT, 'tools', tool), np, tmp], { timeout: 120000 }, err => {
       if (err) { fs.rmSync(tmp, { recursive: true, force: true }); return reject(new Error('engrave failed: ' + err.message)); }
       const pagesDir = path.join(path.dirname(np), 'pages');
       for (const f of fs.readdirSync(path.join(tmp, 'pages'))) fs.copyFileSync(path.join(tmp, 'pages', f), path.join(pagesDir, f));
@@ -128,10 +130,16 @@ function applyNotesEdit(song, patch) {
         fs.writeFileSync(sj, JSON.stringify(d, null, 1) + '\n');
         updated.push(s);
       }
-      resolve({ rev, updated, measures: n });
+      // 練習音源: 直した小節を合成音に差し替える (時間がかかるので最後に)
+      // audio は終わると true/false になる Promise (楽譜の描き直しより時間がかかるので別に待つ)
+      const audio = new Promise(res2 => execFile('python3', [path.join(ROOT, 'tools', 'resynth.py'), np], { timeout: 600000 }, err2 => {
+        if (err2) console.error('resynth failed:', err2.message);
+        res2(!err2);
+      }));
+      resolve({ rev, updated, measures: n, audio });
     });
   }));
-  queue = job.catch(() => {});
+  queue = job.then(r => r.audio).catch(() => {});   // 次の修正は音源の差し替えが終わってから
   return job;
 }
 

@@ -433,7 +433,21 @@
   const STATIC = window.ACAPERA_STATIC === true;
   // 音源を差し替えたら AUDIO_VER を上げる (スマホに残った古い音源を使わせない)
   const AUDIO_VER = 2;
-  const audioUrl = key => 'audio/' + key.split('/').map(encodeURIComponent).join('/') + '?v=' + AUDIO_VER;
+  // 音符を直して合成音に差し替えたトラックは score/audio-rev.json に版がある (tools/resynth.py が書く)
+  let audioRev = {};
+  const audioUrl = key => 'audio/' + key.split('/').map(encodeURIComponent).join('/') + '?v=' + AUDIO_VER + (audioRev[key] ? '&r=' + audioRev[key].r : '');
+  const audioRevReady = fetch('score/audio-rev.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(j => { audioRev = j || {}; }).catch(() => {});
+  async function refreshAudioRev() {
+    let j = null;
+    try { const r = await fetch('score/audio-rev.json', { cache: 'no-cache' }); if (r.ok) j = await r.json(); } catch {}
+    if (!j) return;
+    const old = audioRev; audioRev = j;
+    for (const k of Object.keys(j)) {
+      if (old[k] && old[k].r === j[k].r) continue;
+      buffers.delete(k);
+      if (soloLoadedKey === k) soloLoadedKey = null;
+    }
+  }
   let ws, myId = null, leaderId = null, songs = {}, sharedMarks = {};
   let state = { status: 'idle', song: null, position: 0, startAt: 0 };
   let members = [];
@@ -532,6 +546,7 @@
       switch (msg.type) {
         case 'marks': sharedMarks = msg.marks || {}; renderSyncMarks(); break;
         case 'scoreUpdated': onScoreUpdated(msg.songs || []); break;
+        case 'audioUpdated': if (msg.songs) songs = msg.songs; refreshAudioRev().then(() => { renderAll(); toast('直した小節の練習音源を更新しました'); }); break;
         case 'hello': myId = msg.id; leaderId = msg.leaderId; songs = msg.songs; sharedMarks = msg.marks || {}; if (!soloSong) soloSong = msg.state.song; applyState(msg.state); renderAll(); break;
         case 'pong': onPong(msg); break;
         case 'roster': members = msg.members; leaderId = msg.leaderId; renderAll(); break;
@@ -549,7 +564,7 @@
   function load(key) {
     if (buffers.has(key)) return Promise.resolve(buffers.get(key));
     if (loading.has(key)) return loading.get(key);
-    const p = fetch(audioUrl(key))
+    const p = audioRevReady.then(() => fetch(audioUrl(key)))
       .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
       .then(ab => ctx.decodeAudioData(ab))
       .then(buf => { buffers.set(key, buf); loading.delete(key); renderParts(); sendStatus(); return buf; })
@@ -1672,6 +1687,7 @@
   }
   let selfSavedAt = 0;
   function onScoreUpdated(songs) {
+    refreshAudioRev();
     const mine = performance.now() - selfSavedAt < 5000;   // 自分の保存の知らせ
     for (const s of songs) {
       if (mine && s === scoreSong) { scores.delete(s); continue; }
@@ -1811,11 +1827,13 @@
   // 画面には1小節ずつ、五線の上に「音の長さの帯」を重ねて描く。帯の左端の黒丸が音符の頭
   const NV_LABEL = { lead: 'リード', sop: 'ソプラノ', mezzo: 'メゾ', alto: 'アルト', bass: 'ベース' };
   const SOLFA = ['ド', 'ド♯', 'レ', 'レ♯', 'ミ', 'ファ', 'ファ♯', 'ソ', 'ソ♯', 'ラ', 'ラ♯', 'シ'];
-  const KEY_SHARP_LETTERS = new Set([3, 0, 4, 1]);   // ホ長調 (♯4つ: ファ・ド・ソ・レ)。ハナミズキ用
+  // 調号: score.json の key = ♯の数 (ハナミズキ 4 = ホ長調、気まぐれ 2 = ニ長調)
+  const keySharps = () => Math.max(0, Math.min(7, scoreData && scoreData.key != null ? scoreData.key : 4));
+  const keyLetters = () => new Set([3, 0, 4, 1, 5, 2, 6].slice(0, keySharps()));
   const SPELL = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0]];
   const LETTER_SEMI = [0, 2, 4, 5, 7, 9, 11];
   const dnOf = m => { const [l, a] = SPELL[((m % 12) + 12) % 12]; return { dn: (Math.floor(m / 12) - 1) * 7 + l, acc: a, letter: l }; };
-  const midiOfDn = dn => { const l = ((dn % 7) + 7) % 7, oct = Math.floor(dn / 7); return (oct + 1) * 12 + LETTER_SEMI[l] + (KEY_SHARP_LETTERS.has(l) ? 1 : 0); };
+  const midiOfDn = dn => { const l = ((dn % 7) + 7) % 7, oct = Math.floor(dn / 7); return (oct + 1) * 12 + LETTER_SEMI[l] + (keyLetters().has(l) ? 1 : 0); };
   const cloneNotes = o => JSON.parse(JSON.stringify(o));
   let nd = null;                 // { url, pristine: 元の notes.json, orig: 保存済みの状態, cur: 編集中, voices }
   let neVoice = 0, neMeasure = 1, neGrid = 2, neSel = null, neAdd = false, neUndo = [], neDrag = null;
@@ -1883,9 +1901,11 @@
     const cv = el.noteCanvas, W = cv.parentElement.clientWidth || 320;
     const SP = 11, top = 64, bot = top + 4 * SP, H = bot + 5 * SP;
     const L = 58, R = W - 10, sw = (R - L) / 16;
-    const v = nd.voices[neVoice], clef = v === 'bass' ? 'F' : 'G';
-    const base = clef === 'G' ? dnOf(64).dn : dnOf(43).dn;   // 五線のいちばん下の線: ミ(E4) / ソ(G2)
-    return { W, H, SP, top, bot, L, R, sw, v, clef, base, ms: (neMeasure - 1) * 16, y: st => bot - st * SP / 2 };
+    const v = nd.voices[neVoice], clef8 = ((scoreData.clefs || {})[v] || (v === 'bass' ? 'F' : 'G'));
+    const clef = clef8 === 'F' ? 'F' : 'G';
+    // 五線のいちばん下の線: ミ(E4) / ト音記号8 (1オクターブ下で歌う) はミ(E3) / ソ(G2)
+    const base = clef8 === 'G8' ? dnOf(52).dn : clef === 'G' ? dnOf(64).dn : dnOf(43).dn;
+    return { W, H, SP, top, bot, L, R, sw, v, clef, oct8: clef8 === 'G8', base, ms: (neMeasure - 1) * 16, y: st => bot - st * SP / 2 };
   }
   function neVisible(G) {
     const out = [];
@@ -1919,8 +1939,10 @@
     const sym = G.clef === 'G' ? '\u{1D11E}' : '\u{1D122}';
     if (g.measureText(sym).width > 6) g.fillText(sym, 8, G.clef === 'G' ? G.bot + G.SP * 1.25 : G.top + G.SP * 2.9);
     else { g.font = 'bold 13px sans-serif'; g.fillText(G.clef === 'G' ? 'ト' : 'ヘ', 12, G.top + 2.3 * G.SP); }
+    if (G.oct8) { g.font = `bold ${G.SP * 0.9}px serif`; g.fillText('8', 15, G.bot + G.SP * 2.3); }
     g.font = `${G.SP * 1.5}px sans-serif`;
-    (G.clef === 'G' ? [8, 5, 9, 6] : [6, 3, 7, 4]).forEach((st, j) => g.fillText('♯', 28 + j * 6, G.y(st) + G.SP * 0.5));
+    const ks = keySharps(), kx = ks > 4 ? 4.5 : 6;
+    (G.clef === 'G' ? [8, 5, 9, 6, 3, 7, 4] : [6, 3, 7, 4, 1, 5, 2]).slice(0, ks).forEach((st, j) => g.fillText('♯', 28 + j * kx, G.y(st) + G.SP * 0.5));
     // 音符
     for (const it of neVisible(G)) {
       const { n, x0, x1, yy } = it, sel = n === neSel;
@@ -1941,7 +1963,7 @@
       if (head) {
         g.fillStyle = sel ? '#d63f76' : '#222';
         g.beginPath(); g.ellipse(hx, yy, G.SP * 0.62, G.SP * 0.44, -0.35, 0, Math.PI * 2); g.fill();
-        const keyAcc = KEY_SHARP_LETTERS.has(letter) ? 1 : 0;
+        const keyAcc = keyLetters().has(letter) ? 1 : 0;
         if (acc !== keyAcc) { g.font = `${G.SP * 1.5}px sans-serif`; g.textAlign = 'center'; g.fillText(acc ? '♯' : '♮', hx - G.SP * 1.5, yy + G.SP * 0.5); }
       } else { g.fillStyle = '#999'; g.font = '11px sans-serif'; g.textAlign = 'left'; g.fillText('←', x0 + 3, yy + 4); }
       if (n[1] > G.ms + 16) { g.fillStyle = '#999'; g.font = '11px sans-serif'; g.textAlign = 'right'; g.fillText('→', x1 - 3, yy + 4); }
@@ -1967,7 +1989,7 @@
       el.nvParts.appendChild(b);
     });
     const t = measureToTime(neMeasure);
-    el.nmLabel.innerHTML = `${neMeasure}小節目<small>${NV_LABEL[nd.voices[neVoice]] || ''}・${fmt(t)}あたり</small>`;
+    el.nmLabel.innerHTML = `${neMeasure}小節目<small>${NV_LABEL[nd.voices[neVoice]] || nd.voices[neVoice]}・${fmt(t)}あたり</small>`;
     for (const b of el.gridSeg.querySelectorAll('button')) b.classList.toggle('selected', +b.dataset.g === neGrid);
     for (const b of el.noteTools.querySelectorAll('button')) if (b.dataset.a !== 'add') b.disabled = !neSel;
     el.noteAdd.classList.toggle('on', neAdd);
@@ -1983,6 +2005,15 @@
     return { lo, hi };
   }
   const neSort = () => nd.cur[nd.voices[neVoice]].sort((a, b) => a[0] - b[0]);
+  // この小節の長さ (秒)。テンポが変わる所 (気まぐれ 170小節〜) やタイミング修正も反映
+  function neMeasureDur() {
+    const sd = scoreData, i = sd.seq.indexOf(neMeasure);
+    const d = i >= 0 && i + 1 < sd.starts.length ? sd.starts[i + 1] - sd.starts[i] : 0;
+    if (d > 0.2 && d < 20) return d;
+    let bpm = sd.bpm || 70;
+    for (const t of sd.tempo || []) if (t.from <= neMeasure) bpm = t.bpm;
+    return 60 / bpm * 4;
+  }
   // 音を鳴らして確かめる
   let neAud = [];
   function neStopAudition() { for (const o of neAud) { try { o.stop(); } catch {} } neAud = []; }
@@ -1995,7 +2026,7 @@
   }
   async function nePlaySynth() {
     neStopAudition();
-    const G = neGeom(), sec = 60 / (scoreData.bpm || 70) / 4;
+    const G = neGeom(), sec = neMeasureDur() / 16;
     for (let b = 0; b < 4; b++) neTone(b === 0 ? 96 : 91, b * 4 * sec, 0.04, 0.06);   // 拍のクリック
     for (const { n } of neVisible(G)) {
       const s = Math.max(n[0], G.ms), e = Math.min(n[1], G.ms + 16);
@@ -2004,7 +2035,7 @@
   }
   let neOrigTimer = 0;
   el.notePlayOrig.onclick = () => {
-    const t = measureToTime(neMeasure), dur = 60 / (scoreData.bpm || 70) * 4;
+    const t = measureToTime(neMeasure), dur = neMeasureDur();
     scSeek(t); if (!scPlaying()) scToggle();
     clearTimeout(neOrigTimer);
     if (!scoreSync()) neOrigTimer = setTimeout(() => { if (soloInfo) soloStop(); }, (dur + 0.4) * 1000 / (soloRate || 1));
