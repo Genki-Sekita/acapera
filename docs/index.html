@@ -89,7 +89,10 @@
   .strip .missing { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #666; background: #f3f3f3; font-size: 14px; text-align: center; padding: 12px; }
   .strip .lbl { position: absolute; right: 4px; top: 2px; font-size: 11px; color: #fff; background: rgba(0,0,0,0.45); padding: 1px 6px; border-radius: 8px; pointer-events: none; }
   .strip.next { opacity: 0.92; }
+  .mineLayer { position: absolute; inset: 0; pointer-events: none; }
   .scoreMine { position: absolute; left: 0; right: 0; background: rgba(150,120,255,0.11); border-left: 4px solid rgba(140,105,240,0.7); pointer-events: none; }
+  .scoreMine.swapped { background: rgba(255,170,60,0.16); border-left-color: rgba(235,140,30,0.85); }
+  .swapTag { position: absolute; left: 4px; top: -15px; font-size: 10px; font-weight: 700; color: #fff; background: rgba(235,140,30,0.95); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
   .scoreSkip { position: absolute; top: 0; bottom: 0; background: rgba(60,60,60,0.55); color: #fff; font-size: 12px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
   .scoreHL { position: absolute; top: 0; bottom: 0; background: rgba(240,88,142,0.16); border: 2px solid rgba(240,88,142,0.85); border-radius: 4px; pointer-events: none; box-sizing: border-box; }
   .scoreHead { position: absolute; top: 0; bottom: 0; width: 2px; background: #e0245e; pointer-events: none; }
@@ -357,7 +360,9 @@
   // ====== 状態 ======
   // サーバーなし (GitHub Pages 等の静的ホスティング) では「ひとりで練習」だけ動かす
   const STATIC = window.ACAPERA_STATIC === true;
-  const audioUrl = key => 'audio/' + key.split('/').map(encodeURIComponent).join('/');
+  // 音源を差し替えたら AUDIO_VER を上げる (スマホに残った古い音源を使わせない)
+  const AUDIO_VER = 2;
+  const audioUrl = key => 'audio/' + key.split('/').map(encodeURIComponent).join('/') + '?v=' + AUDIO_VER;
   let ws, myId = null, leaderId = null, songs = {}, sharedMarks = {};
   let state = { status: 'idle', song: null, position: 0, startAt: 0 };
   let members = [];
@@ -964,7 +969,7 @@
     const hl = document.createElement('div'); hl.className = 'scoreHL';
     const head = document.createElement('div'); head.className = 'scoreHead';
     const skips = document.createElement('div');
-    const mine = document.createElement('div'); mine.className = 'scoreMine';
+    const mine = document.createElement('div'); mine.className = 'mineLayer';
     div.append(img, mine, miss, skips, lbl, hl, head);
     const st = { div, img, miss, lbl, hl, head, skips, mine, si: -1, part: null };
     // 小節をタップ → そこから再生
@@ -988,17 +993,43 @@
     const i = scoreData.staffParts[partName(f)];
     return i == null ? -1 : i;
   }
+  // 小節 m で自分が歌う段 (score.json の partSwaps でパートを入れ替える区間がある)。{ k: 段の番号, as: 入れ替え先のパート名 or null }
+  const PART_LABEL = { bass: 'ベース', lead: 'リード' };
+  function staffAt(m) {
+    const k = myStaff(); if (k < 0) return { k, as: null };
+    const me = partName(scFile());
+    for (const sw of (scoreData.partSwaps || [])) {
+      if (m >= sw.from && m <= sw.to && sw.map[me] != null) {
+        const j = scoreData.staffParts[sw.map[me]];
+        if (j != null) return { k: j, as: PART_LABEL[sw.map[me]] || sw.map[me] };
+      }
+    }
+    return { k, as: null };
+  }
   function placeMine(st) {
-    const k = st.part;
-    if (st.si < 0 || k < 0 || !scoreData.sys[st.si]) { st.mine.style.display = 'none'; return; }
+    st.mine.innerHTML = '';
+    if (st.si < 0 || st.part < 0 || !scoreData.sys[st.si]) return;
     const { pg, sy } = scoreData.sys[st.si];
-    const sv = sy.staves && sy.staves[k];
-    if (!pg.file || !sv) { st.mine.style.display = 'none'; return; }
+    if (!pg.file || !sy.staves) return;
     const c = cropOf(sy), h = c.bottom - c.top;
-    const top = sv[0] - 0.011, bottom = sv[1] + 0.024;   // 五線の少し上 〜 歌詞の下まで
-    st.mine.style.display = '';
-    st.mine.style.top = ((top - c.top) / h * 100) + '%';
-    st.mine.style.height = ((bottom - top) / h * 100) + '%';
+    // 小節ごとに歌う段を求め、同じ段が続くところはまとめて1つの帯にする
+    const n = sy.x.length - 1, groups = [];
+    for (let i = 0; i < n; i++) {
+      const s = staffAt(sy.from + i), g = groups[groups.length - 1];
+      if (g && g.k === s.k && g.as === s.as) g.to = i; else groups.push({ ...s, from: i, to: i });
+    }
+    for (const g of groups) {
+      const sv = sy.staves[g.k]; if (!sv) continue;
+      const top = sv[0] - 0.011, bottom = sv[1] + 0.024;   // 五線の少し上 〜 歌詞の下まで
+      const left = g.from === 0 ? 0 : sy.x[g.from], right = g.to === n - 1 ? 1 : sy.x[g.to + 1];
+      const b = document.createElement('div');
+      b.className = 'scoreMine' + (g.as ? ' swapped' : '');
+      b.style.top = ((top - c.top) / h * 100) + '%';
+      b.style.height = ((bottom - top) / h * 100) + '%';
+      b.style.left = (left * 100) + '%'; b.style.width = ((right - left) * 100) + '%';
+      if (g.as) { const t = document.createElement('span'); t.className = 'swapTag'; t.textContent = `${g.as}の段を歌う`; b.appendChild(t); }
+      st.mine.appendChild(b);
+    }
   }
   function setStrip(st, si, label) {
     st.lbl.textContent = label;
@@ -1176,10 +1207,32 @@
         g.font = '11px -apple-system, sans-serif';
       }
     }
-    // 自分のパート (楽譜の上から薄く重ねる)
-    if (k >= 0 && F.tmpl.length >= 2 * k + 3) {
-      const t0 = (F.tmpl[1 + 2 * k] - 0.011 * cur.pg.h) * z, t1 = (F.tmpl[2 + 2 * k] + 0.024 * cur.pg.h) * z;
-      g.fillStyle = 'rgba(150,120,255,0.11)'; g.fillRect(0, t0, cssW, t1 - t0);
+    // 自分のパート (楽譜の上から薄く重ねる)。入れ替え区間はその小節だけ別の段をオレンジで
+    if (k >= 0) {
+      const band = (kk, x0, x1, swapped) => {
+        if (F.tmpl.length < 2 * kk + 3) return null;
+        const t0 = (F.tmpl[1 + 2 * kk] - 0.011 * cur.pg.h) * z, t1 = (F.tmpl[2 + 2 * kk] + 0.024 * cur.pg.h) * z;
+        g.fillStyle = swapped ? 'rgba(255,170,60,0.16)' : 'rgba(150,120,255,0.11)'; g.fillRect(x0, t0, x1 - x0, t1 - t0);
+        return t0;
+      };
+      let prevAs = null;
+      for (let i = lo; i < F.segs.length; i++) {
+        const sgm = F.segs[i], dx = sgm.x * z - left;
+        if (dx > cssW) break;
+        const s = staffAt(sgm.m);
+        const x0 = Math.max(clefW, dx), x1 = dx + sgm.w * z + 0.5;
+        if (x1 <= x0) { prevAs = s.as; continue; }
+        const t0 = band(s.k, x0, x1, !!s.as);
+        if (s.as && s.as !== prevAs && t0 != null) {   // 入れ替えの始まりに札を出す
+          const label = `${s.as}の段を歌う`;
+          g.font = 'bold 11px -apple-system, sans-serif';
+          const tw = g.measureText(label).width + 10;
+          g.fillStyle = 'rgba(235,140,30,0.95)'; g.fillRect(x0 + 2, Math.max(0, t0 - 15), tw, 15);
+          g.fillStyle = '#fff'; g.fillText(label, x0 + 7, Math.max(0, t0 - 15) + 2);
+          g.font = '11px -apple-system, sans-serif';
+        }
+        prevAs = s.as;
+      }
     }
     // いまの小節
     const cx = cur.x * z - left;
@@ -1193,10 +1246,11 @@
       const sx = leftSeg.sy.x[0] * leftSeg.pg.w - CLEF_W - (leftSeg.si === 0 ? 28 : 0);
       drawSlice(g, img0, leftSeg.a, F.tmpl, sx, CLEF_W, 0, clefW, z);
     }
-    if (k >= 0 && F.tmpl.length >= 2 * k + 3) {
-      const t0 = (F.tmpl[1 + 2 * k] - 0.011 * cur.pg.h) * z, t1 = (F.tmpl[2 + 2 * k] + 0.024 * cur.pg.h) * z;
-      g.fillStyle = 'rgba(150,120,255,0.11)'; g.fillRect(0, t0, clefW, t1 - t0);
-      g.fillStyle = 'rgba(140,105,240,0.7)'; g.fillRect(0, t0, 4, t1 - t0);
+    const kc = k >= 0 ? staffAt(cur.m) : { k: -1 };   // 左端の欄も今の小節で歌う段に合わせる
+    if (kc.k >= 0 && F.tmpl.length >= 2 * kc.k + 3) {
+      const t0 = (F.tmpl[1 + 2 * kc.k] - 0.011 * cur.pg.h) * z, t1 = (F.tmpl[2 + 2 * kc.k] + 0.024 * cur.pg.h) * z;
+      g.fillStyle = kc.as ? 'rgba(255,170,60,0.16)' : 'rgba(150,120,255,0.11)'; g.fillRect(0, t0, clefW, t1 - t0);
+      g.fillStyle = kc.as ? 'rgba(235,140,30,0.85)' : 'rgba(140,105,240,0.7)'; g.fillRect(0, t0, 4, t1 - t0);
     }
     g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(clefW, 0, 1, cssH);
     // 赤線 (いまの位置)。指でずらしている間は線も一緒に動く
