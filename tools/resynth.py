@@ -4,7 +4,7 @@
 # - 元の音源は audio-orig/<曲>/ に控える (初回に自動でコピー。GitHub には上げない)
 # - 元の音符 (score-src/<notes のフォルダ名>/notes.json) と違う小節だけ、毎回「元の音源」から作り直す
 #   → 修正を元に戻せば音源も元に戻る
-# - 差し替えた小節: 5パートの合成音 (そのトラックのパートを大きく) + 元の音源の高い音 (ボイパのシンバルなど)
+# - 差し替えた小節: 5パートのピアノっぽい音 (そのトラックのパートを大きく) + 元の音源の高い音 (ボイパのシンバルなど)
 # - score/audio-rev.json に版を書く (スマホに残った古い音源を使わせない)
 import json, math, os, sys, shutil, subprocess, tempfile, wave, array, hashlib, time
 
@@ -47,29 +47,34 @@ def measure_starts(d, seq):
     return res
 
 # ---- 合成 ----
-PROF_UP = [1, 0.073, 0.03]
-PROF_BASS = [0.4, 1.0, 0.85, 0.7, 0.33, 0.035]
-ATT, REL = 0.035, 0.06
+# ピアノっぽい音: 鳴った瞬間がはっきりして、だんだん弱くなる (長い音でも音程が聞こえるよう少し残す)
+PIANO_UP = [1, .55, .3, .18, .1, .06, .03]
+PIANO_LOW = [.8, 1, .6, .4, .25, .12, .06]     # 低い音は基音がスマホで聞こえにくいので倍音を強く
+SYN_CACHE = {}
 def synth_voice(v, notes, t0, t1, tmap, sr):
-    """t0〜t1 秒のこのパートの声 (振幅 1 前後)。tmap(16分の位置) → 秒"""
+    """t0〜t1 秒のこのパートの音 (振幅 1 前後)。tmap(16分の位置) → 秒"""
+    ck = (v, t0, t1, sr)
+    if ck in SYN_CACHE: return SYN_CACHE[ck]
     n = int((t1 - t0) * sr) + 1
     buf = array.array('d', bytes(8 * n))
-    prof = PROF_BASS if v == 'bass' else PROF_UP
     for s, e, p in notes:
         ts, te = tmap(s), tmap(e)
         if te <= t0 or ts >= t1: continue
         f = 440 * 2 ** ((p - 69) / 12)
-        k0 = max(0, int((ts - t0) * sr)); k1 = min(n, int((te + REL - t0) * sr))
-        dur = te - ts; ph = 0.0
-        hs = [(h, a) for h, a in enumerate(prof, 1) if a and h * f < sr / 2]
+        amps = PIANO_UP if f > 180 else PIANO_LOW
+        hs = [(h, a, 1.2 + 0.9 * h, 0.2 / h) for h, a in enumerate(amps, 1) if h * f < sr / 2]
+        k0 = max(0, int((ts - t0) * sr)); k1 = min(n, int((te + 0.08 - t0) * sr))
+        w = 2 * math.pi * f
         for k in range(k0, k1):
-            t = t0 + k / sr; u = t - ts
-            vib = 1 + 0.003 * math.sin(2 * math.pi * 5.5 * u) * min(1, max(0, (u - 0.25) / 0.3))
-            ph += 2 * math.pi * f * vib / sr
-            env = min(1.0, u / ATT) if u >= 0 else 0.0
-            if t > te - 0.01: env *= max(0.0, 1 - (t - te + 0.01) / REL) ** 2
-            if env <= 0: continue
-            buf[k] += env * sum(a * math.sin(h * ph) for h, a in hs)
+            u = t0 + k / sr - ts
+            if u < 0: continue
+            env = min(1.0, u / 0.004)
+            if u > te - ts: env *= max(0.0, 1 - (u - (te - ts)) / 0.08)
+            y = 0.0
+            for h, a, rate, floor in hs:
+                y += a * (floor + (1 - floor) * math.exp(-u * rate)) * math.sin(h * w * u)
+            buf[k] += env * y * 0.45
+    SYN_CACHE[ck] = buf
     return buf
 
 def highpass(sig, sr, fc=2500.0):
@@ -173,7 +178,7 @@ for song, d in songs_using():
                         for sw in d.get('partSwaps', []):
                             if sw['from'] <= mm <= sw['to'] and part in sw['map']: part = sw['map'][part]
                         own = d['staffParts'].get(part) == vi
-                    wgt = (1.0 if own else 0.29) if tv != 'all' else 0.36
+                    wgt = (1.0 if own else 0.14) if tv != "all" else 0.36   # 自分のパートをはっきり (ほかは約 -17dB)
                     if v == 'bass': wgt *= 0.6 if tv == 'all' else 0.38
                     vb = synth_voice(v, CUR.get(v, []), k0 / sr, k1 / sr, tm, sr)
                     for k in range(L): mix[k] += wgt * vb[k]

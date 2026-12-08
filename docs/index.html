@@ -2020,9 +2020,16 @@
   async function neTone(m, when = 0, dur = 0.35, vol = 0.22) {
     await ensureCtx(); if (ctx.state !== 'running') { try { await ctx.resume(); } catch {} }
     const t = ctx.currentTime + 0.02 + when, o = ctx.createOscillator(), gn = ctx.createGain();
-    o.type = 'triangle'; o.frequency.value = 440 * Math.pow(2, (m - 69) / 12);
-    gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(vol, t + 0.015); gn.gain.setValueAtTime(vol, t + Math.max(0.02, dur - 0.05)); gn.gain.linearRampToValueAtTime(0, t + dur);
-    o.connect(gn); gn.connect(audioOut()); o.start(t); o.stop(t + dur + 0.02); neAud.push(o);
+    // ピアノっぽい音 (練習音源の差し替え tools/resynth.py と同じ音色)。低い音は倍音を強くしてスマホでも聞こえるように
+    const f = 440 * Math.pow(2, (m - 69) / 12);
+    const amps = f > 180 ? [1, .55, .3, .18, .1, .06, .03] : [.8, 1, .6, .4, .25, .12, .06];
+    o.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(amps.length + 1), new Float32Array([0, ...amps])));
+    o.frequency.value = f;
+    const peak = vol * 1.3, end = t + dur;
+    gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(peak, t + 0.005);
+    gn.gain.setTargetAtTime(peak * 0.3, t + 0.005, 0.25);
+    gn.gain.setTargetAtTime(0, end, 0.03);
+    o.connect(gn); gn.connect(audioOut()); o.start(t); o.stop(end + 0.2); neAud.push(o);
   }
   async function nePlaySynth() {
     neStopAudition();
