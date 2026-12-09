@@ -130,6 +130,13 @@
   .nmAudio .amBtns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .nmAudio .amBtns button { padding: 9px 4px; font-size: 12.5px; line-height: 1.3; }
   .nmAudio .amBtns button.selected { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .choiceBg { position: fixed; inset: 0; background: rgba(40,20,40,.45); z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .choiceBox { background: #fff; border-radius: 16px; padding: 18px; max-width: 420px; width: 100%; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+  .choiceBox h3 { margin: 0; font-size: 16px; color: #b0275c; }
+  .choiceBox p { margin: 0; font-size: 13px; color: #6a5a7a; line-height: 1.5; }
+  .choiceBox button { padding: 12px 10px; font-size: 14px; text-align: left; line-height: 1.4; }
+  .choiceBox button small { display: block; font-size: 12px; opacity: .8; font-weight: 400; }
+  .choiceBox button.cancel { text-align: center; }
   .gridLbl { font-size: 12px; align-self: center; }
   .gridSeg { flex: 1 1 auto; }
   .gridSeg button { padding: 7px 4px; font-size: 13px; }
@@ -1858,6 +1865,25 @@
   const notesLocalKey = () => 'acapera.notesEdit.' + (nd ? new URL(nd.url, location.href).pathname : '');
   const audioModeLocalKey = () => 'acapera.audioMode.' + (nd ? new URL(nd.url, location.href).pathname : '');
   // 「音源だけ元に戻す」の小節の違い: { 小節: true(元の録音) / false(楽譜どおり) }
+  // 選択肢のダイアログ。options: [{v, label, sub, primary}] → 選んだ v (やめたら null)
+  function askChoice(title, msg, options) {
+    return new Promise(res => {
+      const bg = document.createElement('div'); bg.className = 'choiceBg';
+      const box = document.createElement('div'); box.className = 'choiceBox'; bg.appendChild(box);
+      const h = document.createElement('h3'); h.textContent = title; box.appendChild(h);
+      if (msg) { const p = document.createElement('p'); p.textContent = msg; box.appendChild(p); }
+      const done = v => { bg.remove(); res(v); };
+      for (const o of options) {
+        const b = document.createElement('button'); if (o.primary) b.className = 'primary';
+        b.textContent = o.label;
+        if (o.sub) { const sm = document.createElement('small'); sm.textContent = o.sub; b.appendChild(sm); }
+        b.onclick = () => done(o.v); box.appendChild(b);
+      }
+      const c = document.createElement('button'); c.className = 'ghost cancel'; c.textContent = 'やめる（保存しない）'; c.onclick = () => done(null); box.appendChild(c);
+      bg.onclick = e => { if (e.target === bg) done(null); };
+      document.body.appendChild(bg);
+    });
+  }
   function amDiff(a, b) { const o = {}; for (const m of new Set([...a, ...b])) if (a.has(m) !== b.has(m)) o[m] = b.has(m); return o; }
   function amApply(set, diff) { for (const [m, on] of Object.entries(diff || {})) on ? set.add(+m) : set.delete(+m); }
   // その小節の音符が元の楽譜から直されているか (どのパートか)
@@ -2243,6 +2269,24 @@
     const d = scoreData, song = scoreSong; if (!d || !song) return;
     const payload = { song, anchors: d.anchors || {}, systems: [...editDirtyX.values()] };
     const ch = editChanges();
+    // 今回音符を直した小節: 楽譜だけ変えるか、練習音源も変えるかを選ぶ
+    if (nd && nd.amCur && ch.notes) {
+      const ms = [...new Set(Object.values(notesPatch(nd.orig, nd.cur).patch).flatMap(o => Object.keys(o).map(Number)))].filter(m => measureEditedVoices(m).length).sort((a, b) => a - b);
+      if (ms.length) {
+        const scoreOnly = d.audioDefault === 'orig';
+        const opts = [
+          { v: 'orig', label: '📄 楽譜だけ変える', sub: '練習音源は元の録音のまま' },
+          { v: 'score', label: '🎹 楽譜と練習音源を変える', sub: '直したパートの音源が、直した音符どおりの音になります' },
+        ];
+        if (!scoreOnly) opts.reverse();
+        opts[0].primary = true;
+        const a = await askChoice('練習音源はどうしますか？', `音符を直した小節: ${ms.length > 8 ? ms.slice(0, 8).join(', ') + ' ほか' : ms.join(', ')}`, opts);
+        if (!a) return;
+        for (const m of ms) a === 'orig' ? nd.amCur.add(m) : nd.amCur.delete(m);
+        renderAudioChoice();
+      }
+    }
+    const ch2 = editChanges(); ch.audio = ch2.audio; ch.any = ch2.any;
     el.editSave.disabled = true;
     if (STATIC && nd && (ch.notes || ch.audio)) {
       try {

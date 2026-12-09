@@ -3309,5 +3309,6 @@
   "bass": "F"
  },
  "notesOrig": "../ハナミズキ（フル版）/notes-orig.json",
- "audioMode": "../ハナミズキ（フル版）/audio-mode.json"
+ "audioMode": "../ハナミズキ（フル版）/audio-mode.json",
+ "audioDefault": "orig"
 }

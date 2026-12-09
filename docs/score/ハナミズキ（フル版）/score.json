@@ -3299,5 +3299,6 @@
   "bass": "F"
  },
  "notesOrig": "notes-orig.json",
- "audioMode": "audio-mode.json"
+ "audioMode": "audio-mode.json",
+ "audioDefault": "orig"
 }
