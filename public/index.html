@@ -2058,7 +2058,7 @@
     const names = vs.map(v => NV_LABEL[v] || v).join('・');
     const saved = nd.amSaved.has(m) === keep;
     el.amHead.innerHTML = vs.length
-      ? `この小節は元の楽譜から直されています（${names}）<small>${keep ? '練習音源は元の録音のままです' : '練習音源は直した音符どおりの音になります'}${saved ? '' : '・保存すると反映'}</small>`
+      ? `この小節は元の楽譜から直されています（${names}）<small>${keep ? '練習音源は元の録音のままです' : `${names}の練習音源は直した音符どおりの音になります（ほかのパートは元の録音のまま）`}${saved ? '' : '・保存すると反映'}</small>`
       : `この小節の音符は元どおりです<small>音源の設定だけ残っています</small>`;
     for (const b of el.amBtns.querySelectorAll('button')) {
       b.classList.toggle('selected', (b.dataset.am === 'orig') === keep && b.dataset.am !== 'revert');

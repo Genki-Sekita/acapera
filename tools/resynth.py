@@ -26,10 +26,12 @@ def frags(notes, m):
     a, b = (m - 1) * 16, m * 16
     return sorted((max(s, a), min(e, b), p) for s, e, p in notes if e > a and s < b)
 def changed_measures(nmeas):
-    out = set()
+    """{小節: 直したパートの番号の集合}"""
+    out = {}
     for m in range(1, nmeas + 1):
         if m in KEEP_ORIG: continue
-        if any(frags(ORIG.get(v, []), m) != frags(CUR.get(v, []), m) for v in VOICES): out.add(m)
+        vs = {vi for vi, v in enumerate(VOICES) if frags(ORIG.get(v, []), m) != frags(CUR.get(v, []), m)}
+        if vs: out[m] = vs
     return out
 
 def measure_starts(d, seq):
@@ -130,13 +132,22 @@ for song, d in songs_using():
     seq = [m for a, b in (d.get('sequence') or [[1, d['measures']]]) for m in range(a, b + 1)]
     starts = measure_starts(d, seq)
     ch = changed_measures(d['measures'])
-    # 演奏順で続いている小節をまとめる → [(i0, i1)] (seq の番号、i1 は含まない)
-    ranges = []
-    for i, m in enumerate(seq):
-        if m in ch:
-            if ranges and ranges[-1][1] == i: ranges[-1][1] = i + 1
-            else: ranges.append([i, i + 1])
-    sig = hashlib.sha1(json.dumps([ranges, [[frags(CUR.get(v, []), seq[i]) for v in VOICES] for r in ranges for i in range(*r)], starts]).encode()).hexdigest()[:12]
+    def own_vi(tv, m):
+        """このトラックが m 小節目で歌う五線の番号 (all は None)"""
+        if tv == 'all': return None
+        part = tv
+        for sw in d.get('partSwaps', []):
+            if sw['from'] <= m <= sw['to'] and part in sw['map']: part = sw['map'][part]
+        return d['staffParts'].get(part)
+    def ranges_for(tv):
+        # そのトラックのパートを直した小節だけ作り直す (ほかのパートのトラック・all は元の録音のまま)
+        # 演奏順で続いている小節をまとめる → [(i0, i1)] (seq の番号、i1 は含まない)
+        ranges = []
+        for i, m in enumerate(seq):
+            if own_vi(tv, m) in ch.get(m, ()):
+                if ranges and ranges[-1][1] == i: ranges[-1][1] = i + 1
+                else: ranges.append([i, i + 1])
+        return ranges
     odir = os.path.join(ORIG_DIR, song); adir = os.path.join(AUDIO_DIR, song)
     if not os.path.isdir(odir):
         os.makedirs(odir); [shutil.copyfile(os.path.join(adir, f), os.path.join(odir, f)) for f in os.listdir(adir) if f.lower().endswith(EXT)]
@@ -154,12 +165,17 @@ for song, d in songs_using():
         return f
     for f in files:
         stem, ext = os.path.splitext(f)
+        tv = track_voice(stem, d)
+        ranges = ranges_for(tv)
+        sig = hashlib.sha1(json.dumps([ranges, [[frags(CUR.get(v, []), seq[i]) for v in VOICES] for r in ranges for i in range(*r)], starts]).encode()).hexdigest()[:12]
         out_name = f if (not ranges or ext.lower() in ('.m4a', '.wav')) else stem + '.m4a'
         key = song + '/' + out_name
         if revs.get(key, {}).get('sig') == sig and os.path.exists(os.path.join(adir, out_name)): continue
         if not ranges and key not in revs and os.path.exists(os.path.join(adir, out_name)): continue   # 元のまま
         for g in os.listdir(adir):   # 古い形式のファイルを片付ける
             if os.path.splitext(g)[0] == stem and g != out_name and g.lower().endswith(EXT): os.remove(os.path.join(adir, g))
+        for g in list(revs):   # 前に別の拡張子で作り直した時の記録を消す
+            if g != key and g.startswith(song + '/') and os.path.splitext(g[len(song) + 1:])[0] == stem: del revs[g]
         if not ranges:
             shutil.copyfile(os.path.join(odir, f), os.path.join(adir, out_name))
         else:
@@ -167,7 +183,6 @@ for song, d in songs_using():
             wav = os.path.join(tmp, 'a.wav')
             run(['afconvert', '-f', 'WAVE', '-d', 'LEI16', os.path.join(odir, f), wav])
             sr, nch, x = read_wav(wav); n = len(x) // nch
-            tv = track_voice(stem, d)
             for i0, i1 in ranges:
                 t0 = off + starts[i0]; t1 = off + starts[i1]
                 k0 = max(0, int(t0 * sr)); k1 = min(n, int(t1 * sr)); L = k1 - k0
@@ -176,13 +191,7 @@ for song, d in songs_using():
                 # パートごとの重み (このトラックのパートは大きく。入れ替えの小節はそのパートが歌う五線)
                 mix = [0.0] * L
                 for vi, v in enumerate(VOICES):
-                    mm = seq[i0]
-                    if tv == 'all': own = False
-                    else:
-                        part = tv
-                        for sw in d.get('partSwaps', []):
-                            if sw['from'] <= mm <= sw['to'] and part in sw['map']: part = sw['map'][part]
-                        own = d['staffParts'].get(part) == vi
+                    own = own_vi(tv, seq[i0]) == vi
                     # 自分のパートをはっきり (ほかは約 -20dB)。ベースは低くて響きやすいので、自分のパート以外のときだけ少し下げる
                     wgt = (1.0 if own else 0.10) if tv != 'all' else 0.36
                     if v == 'bass' and not own: wgt *= 0.6
@@ -208,6 +217,6 @@ for song, d in songs_using():
             shutil.rmtree(tmp, ignore_errors=True)
         revs[key] = {'r': int(time.time()), 'sig': sig}
         changed_any.append(key)
-    print(song, 'measures', sorted(ch), 'files', len(files))
+    print(song, 'measures', {m: sorted(VOICES[i] for i in vs) for m, vs in sorted(ch.items())}, 'files', len(files))
 json.dump(revs, open(REV_FILE, 'w'), ensure_ascii=False, indent=1)
 print('updated', changed_any)
