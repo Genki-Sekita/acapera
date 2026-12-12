@@ -16,7 +16,7 @@ SCORE_DIR = os.path.join(ROOT, 'score'); AUDIO_DIR = os.path.join(ROOT, 'audio')
 REV_FILE = os.path.join(SCORE_DIR, 'audio-rev.json')
 EXT = ('.mp3', '.m4a', '.wav', '.aac')
 PERF = '本番上映（ベース・パーカス用）'
-VERSION = 10
+VERSION = 11
 OTHERS = 0.3
 SR = 44100
 
@@ -86,30 +86,51 @@ def beat_times(d, seq, starts):
         for k in range(beats): out.append((off + t0 + (t1 - t0) * k / beats, k == 0))
     return out
 
-# ベースの機械の音: 倍音を多めにしてスマホのスピーカーでも音程がわかる音 (伸ばしても弱くならない)
+# ベースの機械の音の音色 (TIMBRE)。どれも伸ばしても音程が残るようにしてある
+#   organ : オルガン風 (倍音多め・ずっと同じ音色)
+#   pluck : エレキベース風 (弾いた瞬間が明るく、すぐ丸い音になる)
+#   round : 丸いシンセベース (やわらかい・倍音少なめ)
+#   hum   : ハミング風 (「ん〜」に近い音。少しビブラート)
+TIMBRE = 'organ'
 TBL = 4096
-HARM = [1, .85, .6, .42, .3, .2, .13, .08]
-def make_table():
-    t = [sum(a * math.sin(2 * math.pi * h * k / TBL) for h, a in enumerate(HARM, 1)) for k in range(TBL)]
+TIMBRES = {
+    'organ': dict(a=[1, .85, .6, .42, .3, .2, .13, .08], b=None, att=.006, rel=.035),
+    'pluck': dict(a=[1, .9, .75, .6, .48, .38, .3, .22, .16, .1], b=[1, .55, .28, .12, .05], fade=.12, decay=.45, floor=.55, att=.003, rel=.05),
+    'round': dict(a=[1, .5, .22, .1, .04], b=None, att=.015, rel=.06),
+    'hum':   dict(a=[1, .62, .38, .22, .12, .06], b=None, att=.035, rel=.08, vib=(5.2, 0.010, .25)),
+}
+def make_table(h):
+    t = [sum(a * math.sin(2 * math.pi * i * k / TBL) for i, a in enumerate(h, 1)) for k in range(TBL)]
     pk = max(abs(v) for v in t)
     return [v / pk for v in t]
 
-def synth_bass(notes, n):
-    tbl = make_table(); buf = array.array('f', bytes(4 * n))
-    att = int(0.006 * SR); rel = int(0.035 * SR)
+def synth_bass(notes, n, timbre=None):
+    P = TIMBRES[timbre or TIMBRE]
+    ta = make_table(P['a']); tb = make_table(P['b']) if P.get('b') else None
+    buf = array.array('f', bytes(4 * n))
+    att = max(1, int(P['att'] * SR)); rel = int(P['rel'] * SR)
+    fade = math.exp(-1 / (P['fade'] * SR)) if tb else 1.0
+    dec = math.exp(-1 / (P['decay'] * SR)) if P.get('decay') else 1.0; floor = P.get('floor', 1.0)
+    vib = P.get('vib')
     for ts, te, p in notes:
         f = 440 * 2 ** ((p - 69) / 12); inc = f * TBL / SR
         k0 = int(ts * SR); k1 = int(te * SR)
         L = k1 - k0
-        if L <= 0: continue
+        if L <= 0 or k0 >= n: continue
         r = min(rel, L // 2)
-        ph = 0.0
+        ph = 0.0; wa = 1.0; dv = 1.0
+        vd = int(vib[2] * SR) if vib else 0
         for j in range(min(L, n - k0)):
-            e = 1.0
-            if j < att: e = j / att
-            if j > L - r: e = min(e, (L - j) / r)
-            buf[k0 + j] += e * tbl[int(ph) & (TBL - 1)]
-            ph += inc
+            e = floor + (1 - floor) * dv
+            if j < att: e *= j / att
+            if j > L - r: e *= (L - j) / r
+            i = int(ph) & (TBL - 1)
+            y = ta[i] if tb is None else wa * ta[i] + (1 - wa) * tb[i]
+            buf[k0 + j] += e * y
+            wa *= fade; dv *= dec
+            if vib and j > vd:
+                ph += inc * (1 + vib[1] * min(1.0, (j - vd) / SR / 0.3) * math.sin(2 * math.pi * vib[0] * j / SR))
+            else: ph += inc
     return buf
 
 def synth_click(beats, n):
@@ -131,8 +152,12 @@ def rms_of(buf, step=13, mask=None):
         s += buf[k] * buf[k]; c += 1
     return math.sqrt(s / c) if c else 0.0
 
-def build(song, d, revs):
+def build(song, d, revs, timbre=None, out=None, seconds=None):
     adir = os.path.join(AUDIO_DIR, song)
+    # 音源は元の録音のままにする曲 (audioDefault: orig) は、直した小節を作り直す前の元の音源を使う
+    odir = os.path.join(ROOT, 'audio-orig', song)
+    src_dir = odir if d.get('audioDefault') == 'orig' and os.path.isdir(odir) else adir
+    sp = lambda f: os.path.join(src_dir, f) if os.path.exists(os.path.join(src_dir, f)) else os.path.join(adir, f)
     files = sorted(f for f in os.listdir(adir) if f.lower().endswith(EXT) and not f.startswith(PERF) and not f.startswith('.'))
     def part_of(f):
         st = os.path.splitext(f)[0]
@@ -151,15 +176,15 @@ def build(song, d, revs):
     bt = beat_times(d, seq, starts)
     out_name = PERF + '.m4a'; key = song + '/' + out_name
     sig = hashlib.sha1(json.dumps([VERSION, [[round(a, 4), round(b, 4), p] for a, b, p in bn], bt,
-                                   [[f, os.path.getsize(os.path.join(adir, f)), revs.get(song + '/' + f, {}).get('sig')] for f in srcs]]).encode()).hexdigest()[:12]
-    if revs.get(key, {}).get('sig') == sig and os.path.exists(os.path.join(adir, out_name)):
+                                   [[sp(f), os.path.getsize(sp(f)), revs.get(song + '/' + f, {}).get('sig')] for f in srcs], timbre or TIMBRE]).encode()).hexdigest()[:12]
+    if not out and revs.get(key, {}).get('sig') == sig and os.path.exists(os.path.join(adir, out_name)):
         print(song, 'unchanged'); return False
     tmp = tempfile.mkdtemp(prefix='perf-')
     try:
         tr = {}
         for f in srcs:
             wav = os.path.join(tmp, 'src.wav')
-            run(['afconvert', '-f', 'WAVE', '-d', 'LEI16@%d' % SR, '-c', '2', os.path.join(adir, f), wav])
+            run(['afconvert', '-f', 'WAVE', '-d', 'LEI16@%d' % SR, '-c', '2', sp(f), wav])
             sr, nch, x = read_wav(wav)
             assert sr == SR and nch == 2, (f, sr, nch)
             tr[f] = x
@@ -195,9 +220,10 @@ def build(song, d, revs):
             for f in srcs: add(tr[f], 1.0)
         tr = None
         n = len(mix) // 2
+        if seconds: n = min(n, int(seconds * SR))
         # 全パートの音 (リード中心) の大きさをそろえる (-1〜1 で RMS 0.12)
         g = 0.12 / max(1e-9, rms_of(mix))
-        bass = synth_bass(bn, n); click = synth_click(bt, n)
+        bass = synth_bass(bn, n, timbre); click = synth_click(bt, n)
         sounding = array.array('b', bytes(n))
         for ts, te, p in bn:
             for k in range(max(0, int(ts * SR)), min(n, int(te * SR)), 13): sounding[k] = 1
@@ -213,15 +239,20 @@ def build(song, d, revs):
                 o[2 * k + c] = int(v * 32767)
         wav = os.path.join(tmp, 'out.wav')
         w = wave.open(wav, 'wb'); w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes(o.tobytes()); w.close()
-        run(['afconvert', '-f', 'm4af', '-d', 'aac', '-b', '192000', wav, os.path.join(adir, out_name)])
+        run(['afconvert', '-f', 'm4af', '-d', 'aac', '-b', '192000', wav, out or os.path.join(adir, out_name)])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    if out: print(song, 'preview', timbre, out); return False
     revs[key] = {'r': int(time.time()), 'sig': sig}
     print(song, 'built from', srcs, 'bass notes', len(bn), 'beats', len(bt))
     return True
 
 def main():
-    want = sys.argv[1:]
+    args = sys.argv[1:]
+    if args[:1] == ['--preview']:   # --preview <曲> <音色> <出力.m4a> <秒>  (試し聴き用。audio/ は変えない)
+        s, tim, out, sec = args[1:5]
+        build(s, json.load(open(os.path.join(SCORE_DIR, s, 'score.json'))), {}, tim, out, float(sec)); return
+    want = args
     revs = json.load(open(REV_FILE)) if os.path.exists(REV_FILE) else {}
     changed = False
     for s in sorted(os.listdir(SCORE_DIR)):
