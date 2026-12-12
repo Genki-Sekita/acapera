@@ -211,6 +211,8 @@
   .dock .ptitle { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dock .state { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--card2); color: var(--muted); font-weight: 700; flex: 0 0 auto; }
   .dock .state.on { background: var(--accent); color: #fff; }
+  .dock .repeatBtn { margin-left: auto; flex: 0 0 auto; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--card2); color: var(--muted); font-weight: 700; }
+  .dock .repeatBtn.on { background: var(--accent); color: #fff; }
   .seekRow { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .seekRow input[type=range] { flex: 1; height: 30px; margin: 0; }
   .ctrls { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
@@ -393,7 +395,7 @@
     <div class="hint staticOnly">このページはサーバーなしで動きます。一度再生した音源はスマホに保存され、電波がなくても使えます。</div>
   </details>
   <div id="player" class="dock">
-    <div class="ptop"><span id="soloState" class="state">停止中</span><span id="soloTitle" class="ptitle">—</span></div>
+    <div class="ptop"><span id="soloState" class="state">停止中</span><span id="soloTitle" class="ptitle">—</span><button id="soloRepeat" class="repeatBtn" title="リピート再生">🔁 リピート</button></div>
     <div class="seekRow"><span id="soloCur">0:00</span><input type="range" id="soloSeek" min="0" max="1000" value="0" step="1"><span id="soloDur">0:00</span></div>
     <div class="ctrls">
       <button id="soloRestart" title="頭から">⏮</button>
@@ -538,7 +540,7 @@
   const el = {};
   for (const id of ['audioBanner','tapBanner','changeName','testBtn','notReady','gate','joinBtn','nameInput','names','connDot','connText','syncText','roleBadge','leaderBtn','myNameLabel','partBlocks','modeTabs','syncScoreSlot','soloScoreSlot','scoreBox','syncPlayer','songNote',
     'syncCard','leaderName','syncState','syncTitle','songRow','seek','tCur','tDur','leaderControls','playBtn','pauseBtn','back5','fwd5','restart','followerNote',
-    'soloCard','soloState','soloTitle','soloSongRow','soloPartRow','rateBtn','ratePop','rateClose','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
+    'soloCard','soloState','soloTitle','soloSongRow','soloPartRow','rateBtn','ratePop','rateClose','soloSeek','soloCur','soloDur','soloPlayBtn','soloPauseBtn','soloBack5','soloFwd5','soloRestart','soloRepeat','soloLock','soloMark','soloMarks','rateVal','rateSlider','ratePresets','syncRateVal','syncRatePresets','syncRateNote','syncMark','syncMarks','syncMarksHint',
     'earSeg','adjSeg','adjVal','members','memberCount','urlText','qr','scoreBox','editBtn','editPanel','editSong','editClose','editTabs','editTime','editBars','tapHere','selPrev','selNext','selLabel','selPlay','selNow','selClear','sysPrev','sysNext','sysLabel','editStatus','editUndo','editSave','editNote','editExport','editImport','tabNotes','editNotes','nvParts','nmPrev','nmNext','nmLabel','noteCanvas','noteHint','noteTools','noteAdd','gridSeg','noteUndo','notePlaySynth','notePlayOrig','nmAudio','amHead','amBtns','scoreView','scorePages','scoreZoomIn','scoreZoomOut','scoreZoomVal','scorePos','scoreOffMinus','scoreOffPlus','scoreOffVal','scoreModes','flowView','flowCanvas','scoreHint','flowFullBtn','flowFull','flowFullBody','ffClose','ffBack','ffPlay','ffFwd','ffPos','ffRateBtn','ffMarkBtn','ffZoomBtn','ffPanel','ffSeek','ffSeekFill','ffSeekThumb']) el[id] = $(id);
 
   const isLeader = () => myId !== null && myId === leaderId;
@@ -863,6 +865,10 @@
   const soloAudio = new Audio();
   soloAudio.preload = 'auto';
   soloAudio.setAttribute('playsinline', '');
+  // リピート再生 (曲の最後まで行ったら頭から)。このスマホに覚えておく
+  let soloRepeat = false;
+  try { soloRepeat = localStorage.getItem('acapera.repeat') === '1'; } catch {}
+  soloAudio.loop = soloRepeat;
   soloAudio.preservesPitch = true; soloAudio.mozPreservesPitch = true; soloAudio.webkitPreservesPitch = true;
   let soloLoadedKey = null;
   const soloFile = () => partFor(soloSong);
@@ -954,6 +960,13 @@
   }
   el.soloPlayBtn.onclick = async () => { if (soloInfo) { soloStop(); return; } await ensureCtx(); const d = soloDuration(); soloPlay(d && soloPos >= d - 0.3 ? 0 : soloPos); };
   el.soloPauseBtn.onclick = () => soloStop();
+  function renderRepeat() { el.soloRepeat.classList.toggle('on', soloRepeat); el.soloRepeat.textContent = soloRepeat ? '🔁 リピート中' : '🔁 リピート'; }
+  el.soloRepeat.onclick = () => {
+    soloRepeat = !soloRepeat; soloAudio.loop = soloRepeat;
+    try { localStorage.setItem('acapera.repeat', soloRepeat ? '1' : '0'); } catch {}
+    renderRepeat(); toast(soloRepeat ? 'リピート再生オン：最後まで行ったら頭から繰り返します' : 'リピート再生オフ');
+  };
+  renderRepeat();
   el.soloRestart.onclick = () => soloInfo ? soloPlay(0) : (soloPos = 0, renderSolo());
   el.soloBack5.onclick = () => soloNudge(-5);
   el.soloFwd5.onclick = () => soloNudge(5);
