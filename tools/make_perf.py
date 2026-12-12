@@ -13,7 +13,7 @@ SCORE_DIR = os.path.join(ROOT, 'score'); AUDIO_DIR = os.path.join(ROOT, 'audio')
 REV_FILE = os.path.join(SCORE_DIR, 'audio-rev.json')
 EXT = ('.mp3', '.m4a', '.wav', '.aac')
 PERF = '本番上映（ベース・パーカス用）'
-VERSION = 6
+VERSION = 8
 SR = 44100
 
 def measure_starts(d, seq):
@@ -155,13 +155,13 @@ def build(song, d, revs):
                 if len(x) > len(mix): mix.extend(array.array('f', bytes(4 * (len(x) - len(mix)))))
                 for k in range(len(x)): mix[k] += x[k]
         n = len(mix) // 2
-        # 全パートの音の大きさをそろえる (-1〜1 で RMS 0.15)
-        g = 0.15 / max(1e-9, rms_of(mix))
+        # 全パートの音の大きさをそろえる (-1〜1 で RMS 0.12)
+        g = 0.12 / max(1e-9, rms_of(mix))
         bass = synth_bass(bn, n); click = synth_click(bt, n)
         sounding = array.array('b', bytes(n))
         for ts, te, p in bn:
             for k in range(max(0, int(ts * SR)), min(n, int(te * SR)), 13): sounding[k] = 1
-        bg = 0.15 / max(1e-9, rms_of(bass, mask=sounding))   # ベースは全体と同じくらいの大きさ → はっきり聞こえる
+        bg = 0.27 / max(1e-9, rms_of(bass, mask=sounding))   # ベースは全体より大きく (約 +7dB) → はっきり聞こえる
         cg = 0.45                                              # クリックの一番大きい所
         o = array.array('h', bytes(2 * 2 * n))
         for k in range(n):
