@@ -16,7 +16,7 @@ SCORE_DIR = os.path.join(ROOT, 'score'); AUDIO_DIR = os.path.join(ROOT, 'audio')
 REV_FILE = os.path.join(SCORE_DIR, 'audio-rev.json')
 EXT = ('.mp3', '.m4a', '.wav', '.aac')
 PERF = '本番上映（ベース・パーカス用）'
-VERSION = 9
+VERSION = 10
 OTHERS = 0.3
 SR = 44100
 
@@ -201,13 +201,13 @@ def build(song, d, revs):
         sounding = array.array('b', bytes(n))
         for ts, te, p in bn:
             for k in range(max(0, int(ts * SR)), min(n, int(te * SR)), 13): sounding[k] = 1
-        bg = 0.27 / max(1e-9, rms_of(bass, mask=sounding))   # ベースは全体より大きく (約 +7dB) → はっきり聞こえる
+        bg = 0.40 / max(1e-9, rms_of(bass, mask=sounding))   # ベースは全体より大きく (約 +10dB) → はっきり聞こえる
         cg = 0.45                                              # クリックの一番大きい所
         o = array.array('h', bytes(2 * 2 * n))
         for k in range(n):
             add = bass[k] * bg + click[k] * cg
             for c in (0, 1):
-                v = mix[2 * k + c] * g + add
+                v = (mix[2 * k + c] * g + add) * 0.8   # 全体を少し下げて音割れを防ぐ
                 if v > 0.85: v = 0.85 + 0.14 * math.tanh((v - 0.85) / 0.14)      # 大きすぎる所だけやわらかく抑える
                 elif v < -0.85: v = -0.85 - 0.14 * math.tanh((-v - 0.85) / 0.14)
                 o[2 * k + c] = int(v * 32767)
