@@ -1,6 +1,9 @@
 # 本番上映音源 (ベース・パーカス用) を作る
 #   python3 tools/make_perf.py [曲フォルダ名...]   (省略すると全曲)
-# - 全パートの音 (all のトラックがあればそれ、なければ全パートのトラックを足したもの)
+# - 全パートの音: リードはそのまま、リード以外は控えめ (OTHERS 倍)
+#     リードのトラックがある曲 → リードのトラック + ほかのトラック × OTHERS
+#     リードのトラックがなく all がある曲 → all から ほかのパートのトラックを引いた残り (≒リード) を取り出して
+#       all × OTHERS + 残り × (1 - OTHERS)
 #   + ベースの音符どおりの機械の音 (はっきり聞こえる大きさ)
 #   + ずっと拍を刻むクリック (小節の頭は高い音)
 # - ベースは今の notes.json から作る (partSwaps でベースが別の段を歌う小節はその段)
@@ -13,7 +16,8 @@ SCORE_DIR = os.path.join(ROOT, 'score'); AUDIO_DIR = os.path.join(ROOT, 'audio')
 REV_FILE = os.path.join(SCORE_DIR, 'audio-rev.json')
 EXT = ('.mp3', '.m4a', '.wav', '.aac')
 PERF = '本番上映（ベース・パーカス用）'
-VERSION = 8
+VERSION = 9
+OTHERS = 0.3
 SR = 44100
 
 def measure_starts(d, seq):
@@ -130,8 +134,16 @@ def rms_of(buf, step=13, mask=None):
 def build(song, d, revs):
     adir = os.path.join(AUDIO_DIR, song)
     files = sorted(f for f in os.listdir(adir) if f.lower().endswith(EXT) and not f.startswith(PERF) and not f.startswith('.'))
-    alls = [f for f in files if is_all(os.path.splitext(f)[0])]
-    srcs = alls[:1] or files
+    def part_of(f):
+        st = os.path.splitext(f)[0]
+        if is_all(st): return 'all'
+        return next((k for k in sorted(d.get('staffParts', {}), key=len, reverse=True) if k in st), None)
+    lead = [f for f in files if part_of(f) is not None and part_of(f) != 'all' and d['staffParts'][part_of(f)] == 0]
+    alls = [f for f in files if part_of(f) == 'all']
+    others = [f for f in files if f not in lead and f not in alls]
+    if lead: srcs = lead[:1] + others
+    elif alls: srcs = alls[:1] + others
+    else: srcs = files
     notes = json.load(open(os.path.normpath(os.path.join(SCORE_DIR, song, d['notes']))))
     seq = [m for a, b in (d.get('sequence') or [[1, d['measures']]]) for m in range(a, b + 1)]
     starts = measure_starts(d, seq)
@@ -144,18 +156,46 @@ def build(song, d, revs):
         print(song, 'unchanged'); return False
     tmp = tempfile.mkdtemp(prefix='perf-')
     try:
-        mix = None
+        tr = {}
         for f in srcs:
             wav = os.path.join(tmp, 'src.wav')
             run(['afconvert', '-f', 'WAVE', '-d', 'LEI16@%d' % SR, '-c', '2', os.path.join(adir, f), wav])
             sr, nch, x = read_wav(wav)
             assert sr == SR and nch == 2, (f, sr, nch)
-            if mix is None: mix = array.array('f', x)
-            else:
-                if len(x) > len(mix): mix.extend(array.array('f', bytes(4 * (len(x) - len(mix)))))
-                for k in range(len(x)): mix[k] += x[k]
+            tr[f] = x
+        N = max(len(x) for x in tr.values())
+        mix = array.array('f', bytes(4 * N))
+        def add(x, w):
+            for k in range(len(x)): mix[k] += w * x[k]
+        if lead:
+            add(tr[srcs[0]], 1.0)
+            for f in srcs[1:]: add(tr[f], OTHERS)
+        elif alls and others:
+            # all ≒ Σ c_i × パートのトラック + リード。c_i を最小二乗で求め、残りをリードとする
+            A = tr[srcs[0]]; P = [tr[f] for f in others]; m = len(P)
+            L = min(len(A), *map(len, P))
+            G = [[0.0] * (m + 1) for _ in range(m)]
+            for k in range(0, L, 7):
+                v = [q[k] for q in P]
+                for i in range(m):
+                    G[i][m] += v[i] * A[k]
+                    for j in range(m): G[i][j] += v[i] * v[j]
+            for i in range(m):
+                piv = max(range(i, m), key=lambda r: abs(G[r][i])); G[i], G[piv] = G[piv], G[i]
+                for r in range(m):
+                    if r != i: fct = G[r][i] / G[i][i]; G[r] = [x - fct * y for x, y in zip(G[r], G[i])]
+            c = [G[i][m] / G[i][i] for i in range(m)]
+            print(song, 'parts in all', dict(zip(others, [round(x, 3) for x in c])))
+            # all × OTHERS + (all − Σ c_i P_i) × (1 − OTHERS)
+            add(A, 1.0)
+            for ci, q in zip(c, P):
+                w = -ci * (1 - OTHERS)
+                for k in range(L): mix[k] += w * q[k]
+        else:
+            for f in srcs: add(tr[f], 1.0)
+        tr = None
         n = len(mix) // 2
-        # 全パートの音の大きさをそろえる (-1〜1 で RMS 0.12)
+        # 全パートの音 (リード中心) の大きさをそろえる (-1〜1 で RMS 0.12)
         g = 0.12 / max(1e-9, rms_of(mix))
         bass = synth_bass(bn, n); click = synth_click(bt, n)
         sounding = array.array('b', bytes(n))
