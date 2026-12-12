@@ -220,3 +220,5 @@ for song, d in songs_using():
     print(song, 'measures', {m: sorted(VOICES[i] for i in vs) for m, vs in sorted(ch.items())}, 'files', len(files))
 json.dump(revs, open(REV_FILE, 'w'), ensure_ascii=False, indent=1)
 print('updated', changed_any)
+# 本番上映音源 (ベースの機械の音 + クリック) も今の音符に合わせて作り直す (変わっていなければ何もしない)
+subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'make_perf.py')] + [s for s, _ in songs_using()])

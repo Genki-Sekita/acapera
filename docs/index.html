@@ -1125,14 +1125,20 @@
   // 自分のパートの五線 (score.json の staffParts でパート名 -> 上から何番目) を控えめに色付け
   function myStaff() {
     const f = scFile(); if (!f || !scoreData || !scoreData.staffParts) return -1;
-    const i = scoreData.staffParts[partName(f)];
+    const i = scoreData.staffParts[staffKey(f)];
     return i == null ? -1 : i;
+  }
+  // 本番上映音源 (ベース・パーカス用) はベースの段を自分のパートとして色付け
+  function staffKey(f) {
+    const n = partName(f);
+    if (!/本番上映/.test(n) || !scoreData || !scoreData.staffParts) return n;
+    return Object.keys(scoreData.staffParts).find(k => k === 'ベース' || k === 'bass') || n;
   }
   // 小節 m で自分が歌う段 (score.json の partSwaps でパートを入れ替える区間がある)。{ k: 段の番号, as: 入れ替え先のパート名 or null }
   const PART_LABEL = { bass: 'ベース', lead: 'リード' };
   function staffAt(m) {
     const k = myStaff(); if (k < 0) return { k, as: null };
-    const me = partName(scFile());
+    const me = staffKey(scFile());
     for (const sw of (scoreData.partSwaps || [])) {
       if (m >= sw.from && m <= sw.to && sw.map[me] != null) {
         const j = scoreData.staffParts[sw.map[me]];
