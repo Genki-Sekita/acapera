@@ -16,9 +16,16 @@ SCORE_DIR = os.path.join(ROOT, 'score'); AUDIO_DIR = os.path.join(ROOT, 'audio')
 REV_FILE = os.path.join(SCORE_DIR, 'audio-rev.json')
 EXT = ('.mp3', '.m4a', '.wav', '.aac')
 PERF = '本番上映版'   # ベース・パーカスの人用
-VERSION = 12
+VERSION = 13
 OTHERS = 0.25
 SR = 44100
+# 曲ごとの設定 (曲名の（）より前で探す)
+#   edges     : 最初と最後の間奏 (リードが4小節以上休む所のうち最初と最後) はほかのパートも大きく
+#   lead_swap : この小節の間は「ベースの段」がリード → 元の録音でその段を歌うトラックを大きく、機械のベースもその段を鳴らす
+SONG_OPTS = {
+    '気まぐれロマンティック': {'edges': True, 'lead_swap': (126, 133)},
+}
+def song_opts(song): return SONG_OPTS.get(song.split('（')[0].split('(')[0], {})
 
 def measure_starts(d, seq):
     tempo_at = lambda m: ([d['bpm']] + [x['bpm'] for x in d.get('tempo', []) if m >= x['from']])[-1]
@@ -50,12 +57,13 @@ def run(cmd): subprocess.run(cmd, check=True, capture_output=True)
 
 def is_all(stem): return 'all' in stem.lower()
 
-def bass_notes(d, seq, starts, notes):
+def bass_notes(d, seq, starts, notes, lead_swap=None):
     """ベースの人が歌う音 [(開始秒, 終了秒, midi)] (曲の頭からの秒)"""
     voices = list(notes.keys())
     bkey = next((k for k in d.get('staffParts', {}) if k in ('ベース', 'bass')), None)
     def staff(m):
         part = bkey
+        if lead_swap and lead_swap[0] <= m <= lead_swap[1]: return d['staffParts'][bkey]   # ベースの段がリードの所
         for sw in d.get('partSwaps', []):
             if sw['from'] <= m <= sw['to'] and part in sw['map']: part = sw['map'][part]
         return d['staffParts'].get(part, len(voices) - 1)
@@ -172,11 +180,32 @@ def build(song, d, revs, timbre=None, out=None, seconds=None):
     notes = json.load(open(os.path.normpath(os.path.join(SCORE_DIR, song, d['notes']))))
     seq = [m for a, b in (d.get('sequence') or [[1, d['measures']]]) for m in range(a, b + 1)]
     starts = measure_starts(d, seq)
-    bn = bass_notes(d, seq, starts, notes)
+    opts = song_opts(song)
+    bn = bass_notes(d, seq, starts, notes, opts.get('lead_swap'))
+    off = d['offset']
+    def spans(ms):   # 小節の集合 → 秒の区間
+        return [(off + starts[i], off + starts[i + 1]) for i, m in enumerate(seq) if m in ms]
+    full_sp = []     # ほかのパートも大きくする所
+    if opts.get('edges'):
+        lead_ms = {s0 // 16 + 1 for s0, e0, p0 in notes[list(notes)[0]]}
+        runs = []
+        for m in range(1, d['measures'] + 1):
+            if m in lead_ms: continue
+            if runs and runs[-1][1] == m - 1: runs[-1][1] = m
+            else: runs.append([m, m])
+        runs = [r for r in runs if r[1] - r[0] + 1 >= 4]
+        for r in ([runs[0], runs[-1]] if runs else []): full_sp += spans(set(range(r[0], r[1] + 1)))
+    swap_sp = []; swap_tracks = set()   # ベースの段がリードの所と、そこでベースの段を歌うトラックのパート名
+    if opts.get('lead_swap'):
+        a0, b0 = opts['lead_swap']; swap_sp = spans(set(range(a0, b0 + 1)))
+        bkey = next((k for k in d['staffParts'] if k in ('ベース', 'bass')), None)
+        for sw in d.get('partSwaps', []):
+            if sw['from'] <= b0 and sw['to'] >= a0:
+                swap_tracks |= {k for k, v in sw['map'].items() if v == bkey}
     bt = beat_times(d, seq, starts)
     out_name = PERF + '.m4a'; key = song + '/' + out_name
     sig = hashlib.sha1(json.dumps([VERSION, [[round(a, 4), round(b, 4), p] for a, b, p in bn], bt,
-                                   [[sp(f), os.path.getsize(sp(f)), revs.get(song + '/' + f, {}).get('sig')] for f in srcs], timbre or TIMBRE]).encode()).hexdigest()[:12]
+                                   [[sp(f), os.path.getsize(sp(f)), revs.get(song + '/' + f, {}).get('sig')] for f in srcs], timbre or TIMBRE, full_sp, swap_sp, sorted(swap_tracks)]).encode()).hexdigest()[:12]
     if not out and revs.get(key, {}).get('sig') == sig and os.path.exists(os.path.join(adir, out_name)):
         print(song, 'unchanged'); return False
     tmp = tempfile.mkdtemp(prefix='perf-')
@@ -190,11 +219,23 @@ def build(song, d, revs, timbre=None, out=None, seconds=None):
             tr[f] = x
         N = max(len(x) for x in tr.values())
         mix = array.array('f', bytes(4 * N))
-        def add(x, w):
-            for k in range(len(x)): mix[k] += w * x[k]
+        BL = 441; nb = N // 2 // BL + 2; XF = 0.3   # 10ms ごとの重み。切り替えは 0.3 秒でなめらかに
+        def wcurve(sps, base, hi):
+            w = array.array('f', [base] * nb)
+            for t0, t1 in sps:
+                for b in range(max(0, int((t0 - XF) * SR / BL)), min(nb, int((t1 + XF) * SR / BL) + 1)):
+                    t = b * BL / SR
+                    u = min(1.0, max(0.0, min((t - (t0 - XF)) / XF, ((t1 + XF) - t) / XF)))
+                    w[b] = max(w[b], base + (hi - base) * u)
+            return w
+        def other_w(f):   # パートのトラックの重み (時間で変わる)
+            sps = full_sp + (swap_sp if part_of(f) in swap_tracks else [])
+            return wcurve(sps, OTHERS, 1.0)
+        def add_w(x, w, sign=1.0, scale=1.0):
+            for k in range(len(x)): mix[k] += sign * scale * w[(k >> 1) // BL] * x[k]
         if lead:
-            add(tr[srcs[0]], 1.0)
-            for f in srcs[1:]: add(tr[f], OTHERS)
+            add_w(tr[srcs[0]], array.array('f', [1.0] * nb))
+            for f in srcs[1:]: add_w(tr[f], other_w(f))
         elif alls and others:
             # all ≒ Σ c_i × パートのトラック + リード。c_i を最小二乗で求め、残りをリードとする
             A = tr[srcs[0]]; P = [tr[f] for f in others]; m = len(P)
@@ -211,23 +252,23 @@ def build(song, d, revs, timbre=None, out=None, seconds=None):
                     if r != i: fct = G[r][i] / G[i][i]; G[r] = [x - fct * y for x, y in zip(G[r], G[i])]
             c = [G[i][m] / G[i][i] for i in range(m)]
             print(song, 'parts in all', dict(zip(others, [round(x, 3) for x in c])))
-            # all × OTHERS + (all − Σ c_i P_i) × (1 − OTHERS)
-            add(A, 1.0)
-            for ci, q in zip(c, P):
-                w = -ci * (1 - OTHERS)
-                for k in range(L): mix[k] += w * q[k]
+            # all − Σ (1 − 重み) × c_i × P_i   (重み 1 の所はそのパートも all のまま)
+            for k in range(len(A)): mix[k] += A[k]
+            for ci, q, f in zip(c, P, others):
+                w = other_w(f); inv = array.array('f', [1 - x for x in w])
+                for k in range(L): mix[k] -= ci * inv[(k >> 1) // BL] * q[k]
         else:
             for f in srcs: add(tr[f], 1.0)
         tr = None
         n = len(mix) // 2
         if seconds: n = min(n, int(seconds * SR))
-        # 全パートの音 (リード中心) の大きさをそろえる (-1〜1 で RMS 0.17)
-        g = 0.17 / max(1e-9, rms_of(mix))
+        # 全パートの音 (リード中心) の大きさをそろえる (-1〜1 で RMS 0.14)
+        g = 0.14 / max(1e-9, rms_of(mix))
         bass = synth_bass(bn, n, timbre); click = synth_click(bt, n)
         sounding = array.array('b', bytes(n))
         for ts, te, p in bn:
             for k in range(max(0, int(ts * SR)), min(n, int(te * SR)), 13): sounding[k] = 1
-        bg = 0.30 / max(1e-9, rms_of(bass, mask=sounding))   # ベースは全体より大きく (約 +5dB) → はっきり聞こえる
+        bg = 0.36 / max(1e-9, rms_of(bass, mask=sounding))   # ベースは全体より大きく (約 +8dB) → はっきり聞こえる
         cg = 0.45                                              # クリックの一番大きい所
         o = array.array('h', bytes(2 * 2 * n))
         for k in range(n):
@@ -244,7 +285,7 @@ def build(song, d, revs, timbre=None, out=None, seconds=None):
         shutil.rmtree(tmp, ignore_errors=True)
     if out: print(song, 'preview', timbre, out); return False
     revs[key] = {'r': int(time.time()), 'sig': sig}
-    print(song, 'built from', srcs, 'bass notes', len(bn), 'beats', len(bt))
+    print(song, "built from", srcs, "bass notes", len(bn), "full", [(round(a, 1), round(b, 1)) for a, b in full_sp], "swap", sorted(swap_tracks), [(round(a, 1), round(b, 1)) for a, b in swap_sp][:1], "...")
     return True
 
 def main():
