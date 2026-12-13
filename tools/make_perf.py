@@ -1,4 +1,4 @@
-# 本番上映音源 (ベース・パーカス用) を作る
+# 本番上映音源 (ベース・パーカスの人用。表示名は「本番上映版」) を作る
 #   python3 tools/make_perf.py [曲フォルダ名...]   (省略すると全曲)
 # - 全パートの音: リードはそのまま、リード以外は控えめ (OTHERS 倍)
 #     リードのトラックがある曲 → リードのトラック + ほかのトラック × OTHERS
@@ -7,7 +7,7 @@
 #   + ベースの音符どおりの機械の音 (はっきり聞こえる大きさ)
 #   + ずっと拍を刻むクリック (小節の頭は高い音)
 # - ベースは今の notes.json から作る (partSwaps でベースが別の段を歌う小節はその段)
-# - audio/<曲>/本番上映（ベース・パーカス用）.m4a に書く。audio-orig には置かない (resynth の対象外)
+# - audio/<曲>/本番上映版.m4a に書く。audio-orig には置かない (resynth の対象外)
 # - 音符・元の音源が変わっていなければ作り直さない (score/audio-rev.json の sig)
 import json, math, os, sys, subprocess, tempfile, shutil, array, hashlib, time, wave, struct
 
@@ -15,9 +15,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCORE_DIR = os.path.join(ROOT, 'score'); AUDIO_DIR = os.path.join(ROOT, 'audio')
 REV_FILE = os.path.join(SCORE_DIR, 'audio-rev.json')
 EXT = ('.mp3', '.m4a', '.wav', '.aac')
-PERF = '本番上映（ベース・パーカス用）'
-VERSION = 11
-OTHERS = 0.3
+PERF = '本番上映版'   # ベース・パーカスの人用
+VERSION = 12
+OTHERS = 0.25
 SR = 44100
 
 def measure_starts(d, seq):
@@ -221,13 +221,13 @@ def build(song, d, revs, timbre=None, out=None, seconds=None):
         tr = None
         n = len(mix) // 2
         if seconds: n = min(n, int(seconds * SR))
-        # 全パートの音 (リード中心) の大きさをそろえる (-1〜1 で RMS 0.12)
-        g = 0.12 / max(1e-9, rms_of(mix))
+        # 全パートの音 (リード中心) の大きさをそろえる (-1〜1 で RMS 0.17)
+        g = 0.17 / max(1e-9, rms_of(mix))
         bass = synth_bass(bn, n, timbre); click = synth_click(bt, n)
         sounding = array.array('b', bytes(n))
         for ts, te, p in bn:
             for k in range(max(0, int(ts * SR)), min(n, int(te * SR)), 13): sounding[k] = 1
-        bg = 0.40 / max(1e-9, rms_of(bass, mask=sounding))   # ベースは全体より大きく (約 +10dB) → はっきり聞こえる
+        bg = 0.30 / max(1e-9, rms_of(bass, mask=sounding))   # ベースは全体より大きく (約 +5dB) → はっきり聞こえる
         cg = 0.45                                              # クリックの一番大きい所
         o = array.array('h', bytes(2 * 2 * n))
         for k in range(n):
