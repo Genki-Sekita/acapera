@@ -16,11 +16,11 @@ SCORE_DIR = os.path.join(ROOT, 'score'); AUDIO_DIR = os.path.join(ROOT, 'audio')
 REV_FILE = os.path.join(SCORE_DIR, 'audio-rev.json')
 EXT = ('.mp3', '.m4a', '.wav', '.aac')
 PERF = '本番上映版'   # ベース・パーカスの人用
-VERSION = 15
+VERSION = 17
 OTHERS = 0.25
 SR = 44100
 # 曲ごとの設定 (曲名の（）より前で探す)
-#   edges     : 最初と最後の間奏 (リードが4小節以上休む所のうち最初と最後) は all を大きく、機械のベースは控えめ
+#   edges     : 最初と最後の間奏 (リードが4小節以上休む所のうち最初と最後) はベースの練習音源をそのまま流す
 #   lead_swap : この小節の間は「ベースの段」がリード → 元の録音でその段を歌うトラックを大きく、機械のベースもその段を鳴らす
 SONG_OPTS = {
     '気まぐれロマンティック': {'edges': True, 'lead_swap': (126, 133)},
@@ -259,6 +259,9 @@ def build(song, d, revs, timbre=None, out=None, seconds=None):
                 for k in range(L): mix[k] -= ci * inv[(k >> 1) // BL] * q[k]
         else:
             for f in srcs: add(tr[f], 1.0)
+        # 間奏で流すベースの練習音源 (edges の曲)
+        bkey0 = next((k for k in d.get('staffParts', {}) if k in ('ベース', 'bass')), None)
+        btr = next((tr[f] for f in srcs if part_of(f) == bkey0), None) if full_sp else None
         tr = None
         n = len(mix) // 2
         if seconds: n = min(n, int(seconds * SR))
@@ -270,14 +273,15 @@ def build(song, d, revs, timbre=None, out=None, seconds=None):
             for k in range(max(0, int(ts * SR)), min(n, int(te * SR)), 13): sounding[k] = 1
         bg = 0.36 / max(1e-9, rms_of(bass, mask=sounding))   # ベースは全体より大きく (約 +8dB) → はっきり聞こえる
         cg = 0.45                                              # クリックの一番大きい所
-        # 最初と最後の間奏は all を大きく (×1.6)、機械のベースは控えめ (×0.35 → 歌のベースより少し大きいくらい)。クリックはそのまま
-        bon = wcurve(full_sp, 0.0, 1.0)
-        bmul = array.array('f', [1 - 0.65 * x for x in bon]); mmul = array.array('f', [1 + 0.6 * x for x in bon])
+        # 最初と最後の間奏はベースの練習音源をそのまま (機械のベース・ほかの音は入れない)。クリックは鳴らす
+        bon = wcurve(full_sp, 0.0, 1.0) if btr is not None else array.array('f', [0.0] * nb)
+        gt = (0.24 / 0.8) / max(1e-9, rms_of(btr)) if btr is not None else 0.0
         o = array.array('h', bytes(2 * 2 * n))
         for k in range(n):
-            add = bass[k] * bg * bmul[k // BL] + click[k] * cg
+            u = bon[k // BL]
+            add = bass[k] * bg * (1 - u) + click[k] * cg
             for c in (0, 1):
-                v = (mix[2 * k + c] * g * mmul[k // BL] + add) * 0.8   # 全体を少し下げて音割れを防ぐ
+                v = (mix[2 * k + c] * g * (1 - u) + (btr[2 * k + c] * gt * u if u > 0 and 2 * k + c < len(btr) else 0.0) + add) * 0.8   # 全体を少し下げて音割れを防ぐ
                 if v > 0.85: v = 0.85 + 0.14 * math.tanh((v - 0.85) / 0.14)      # 大きすぎる所だけやわらかく抑える
                 elif v < -0.85: v = -0.85 - 0.14 * math.tanh((-v - 0.85) / 0.14)
                 o[2 * k + c] = int(v * 32767)
