@@ -16,7 +16,7 @@ SCORE_DIR = os.path.join(ROOT, 'score'); AUDIO_DIR = os.path.join(ROOT, 'audio')
 REV_FILE = os.path.join(SCORE_DIR, 'audio-rev.json')
 EXT = ('.mp3', '.m4a', '.wav', '.aac')
 PERF = '本番上映版'   # ベース・パーカスの人用
-VERSION = 18
+VERSION = 20
 OTHERS = 0.25
 SR = 44100
 # 曲ごとの設定 (曲名の（）より前で探す)
@@ -25,7 +25,11 @@ SR = 44100
 #               (ベースの人はこの間 partSwaps どおり別の段 (3rd) を歌う → その段を機械のベースではっきり鳴らし、元の録音のベースのトラックも大きく)
 SONG_OPTS = {
     '気まぐれロマンティック': {'edges': True, 'lead_swap': (126, 133)},
+    'ハナミズキ': {'intro_bass_only': True, 'others': 0.2, 'mix_gain': 1.35},
 }
+#   intro_bass_only : 前奏 (intro) はベースのトラックだけ (最初の合わせる音はベースの音だけ。ハイハットはそのまま)
+#   others          : リード以外のパートの大きさ (OTHERS の代わり)
+#   mix_gain        : 歌全体 (リード中心) の大きさを何倍にするか
 def song_opts(song): return SONG_OPTS.get(song.split('（')[0].split('(')[0], {})
 
 def measure_starts(d, seq):
@@ -235,12 +239,20 @@ def build(song, d, revs, timbre=None, out=None, seconds=None):
             return w
         def other_w(f):   # パートのトラックの重み (時間で変わる)
             sps = full_sp + (swap_sp if part_of(f) in swap_tracks else []) + (bass_sp if part_of(f) == bkey0 else [])
-            return wcurve(sps, OTHERS, 1.0)
+            return wcurve(sps, opts.get('others', OTHERS), 1.0)
         def add_w(x, w, sign=1.0, scale=1.0):
             for k in range(len(x)): mix[k] += sign * scale * w[(k >> 1) // BL] * x[k]
         if lead:
-            add_w(tr[srcs[0]], array.array('f', [1.0] * nb))
-            for f in srcs[1:]: add_w(tr[f], other_w(f))
+            # 前奏をベースのトラックだけにする曲: 前奏の間はほかのトラックを 0、ベースのトラックを (前と同じ大きさになるよう) 大きく
+            iend = d['offset'] if opts.get('intro_bass_only') and d.get('intro') else 0.0
+            def intro_cut(w, val):
+                for b in range(nb):
+                    t = b * BL / SR
+                    if t < iend: u = min(1.0, (iend - t) / 0.05); w[b] = w[b] * (1 - u) + val * u
+                return w
+            ow = opts.get('others', OTHERS); ib = 1.0 + ow * (len(srcs) - 1)
+            add_w(tr[srcs[0]], intro_cut(array.array('f', [1.0] * nb), 0.0))
+            for f in srcs[1:]: add_w(tr[f], intro_cut(other_w(f), ib if part_of(f) == bkey0 else 0.0))
         elif alls and others:
             # all ≒ Σ c_i × パートのトラック + リード。c_i を最小二乗で求め、残りをリードとする
             A = tr[srcs[0]]; P = [tr[f] for f in others]; m = len(P)
@@ -270,7 +282,7 @@ def build(song, d, revs, timbre=None, out=None, seconds=None):
         n = len(mix) // 2
         if seconds: n = min(n, int(seconds * SR))
         # 全パートの音 (リード中心) の大きさをそろえる (-1〜1 で RMS 0.14)
-        g = 0.14 / max(1e-9, rms_of(mix))
+        g = 0.14 / max(1e-9, rms_of(mix)) * opts.get('mix_gain', 1.0)
         bass = synth_bass(bn, n, timbre); click = synth_click(bt, n)
         if lbn:   # ベースの段のリードは機械のベースの半分の大きさで重ねる
             lb = synth_bass(lbn, n, timbre)
@@ -283,12 +295,16 @@ def build(song, d, revs, timbre=None, out=None, seconds=None):
         # 最初と最後の間奏はベースの練習音源をそのまま (機械のベース・ほかの音は入れない)。クリックは鳴らす
         bon = wcurve(full_sp, 0.0, 1.0) if btr is not None else array.array('f', [0.0] * nb)
         gt = (0.24 / 0.8) / max(1e-9, rms_of(btr)) if btr is not None else 0.0
+        def pre(k, c):
+            u = bon[k // BL]
+            return mix[2 * k + c] * g * (1 - u) + (btr[2 * k + c] * gt * u if u > 0 and 2 * k + c < len(btr) else 0.0) + bass[k] * bg * (1 - u) + click[k] * cg
+        # 全体の大きさ: 強い所 (上位 0.1%) が 0.85 に収まるように下げる (最大 0.8 倍)。バランスは変えない
+        smp = sorted(abs(pre(k, k & 1)) for k in range(0, n, 7))
+        master = min(0.8, 0.85 / max(1e-9, smp[int(len(smp) * 0.999)]))
         o = array.array('h', bytes(2 * 2 * n))
         for k in range(n):
-            u = bon[k // BL]
-            add = bass[k] * bg * (1 - u) + click[k] * cg
             for c in (0, 1):
-                v = (mix[2 * k + c] * g * (1 - u) + (btr[2 * k + c] * gt * u if u > 0 and 2 * k + c < len(btr) else 0.0) + add) * 0.8   # 全体を少し下げて音割れを防ぐ
+                v = pre(k, c) * master
                 if v > 0.85: v = 0.85 + 0.14 * math.tanh((v - 0.85) / 0.14)      # 大きすぎる所だけやわらかく抑える
                 elif v < -0.85: v = -0.85 - 0.14 * math.tanh((-v - 0.85) / 0.14)
                 o[2 * k + c] = int(v * 32767)
