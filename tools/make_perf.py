@@ -16,11 +16,11 @@ SCORE_DIR = os.path.join(ROOT, 'score'); AUDIO_DIR = os.path.join(ROOT, 'audio')
 REV_FILE = os.path.join(SCORE_DIR, 'audio-rev.json')
 EXT = ('.mp3', '.m4a', '.wav', '.aac')
 PERF = '本番上映版'   # ベース・パーカスの人用
-VERSION = 13
+VERSION = 14
 OTHERS = 0.25
 SR = 44100
 # 曲ごとの設定 (曲名の（）より前で探す)
-#   edges     : 最初と最後の間奏 (リードが4小節以上休む所のうち最初と最後) はほかのパートも大きく
+#   edges     : 最初と最後の間奏 (リードが4小節以上休む所のうち最初と最後) は all そのまま (機械のベースなし)
 #   lead_swap : この小節の間は「ベースの段」がリード → 元の録音でその段を歌うトラックを大きく、機械のベースもその段を鳴らす
 SONG_OPTS = {
     '気まぐれロマンティック': {'edges': True, 'lead_swap': (126, 133)},
@@ -270,9 +270,11 @@ def build(song, d, revs, timbre=None, out=None, seconds=None):
             for k in range(max(0, int(ts * SR)), min(n, int(te * SR)), 13): sounding[k] = 1
         bg = 0.36 / max(1e-9, rms_of(bass, mask=sounding))   # ベースは全体より大きく (約 +8dB) → はっきり聞こえる
         cg = 0.45                                              # クリックの一番大きい所
+        # 最初と最後の間奏は all そのまま (機械のベースは鳴らさない。クリックは鳴らす)
+        bon = wcurve(full_sp, 0.0, 1.0); bmul = array.array('f', [1 - x for x in bon])
         o = array.array('h', bytes(2 * 2 * n))
         for k in range(n):
-            add = bass[k] * bg + click[k] * cg
+            add = bass[k] * bg * bmul[k // BL] + click[k] * cg
             for c in (0, 1):
                 v = (mix[2 * k + c] * g + add) * 0.8   # 全体を少し下げて音割れを防ぐ
                 if v > 0.85: v = 0.85 + 0.14 * math.tanh((v - 0.85) / 0.14)      # 大きすぎる所だけやわらかく抑える
